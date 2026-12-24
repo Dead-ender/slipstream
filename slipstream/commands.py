@@ -22,6 +22,26 @@ class Command:
     text: str = ""
     label: str = ""
 
+    def __str__(self) -> str:
+        """The command as the model writes it."""
+
+        def quote(s: str) -> str:
+            return json.dumps(s, ensure_ascii=False)
+
+        match self.kind:
+            case "move":
+                return f"move {self.x} {self.y}"
+            case "click":
+                return f"click {self.x} {self.y}" + (f" {quote(self.label)}" if self.label else "")
+            case "scroll":
+                return f"scroll {self.x} {self.y} {self.dy}"
+            case "key":
+                return f"key {self.text}"
+            case "look":
+                return "look"
+            case _:
+                return f"{self.kind} {quote(self.text)}"
+
 
 _INT = r"(-?\d+)"
 _STR = r'("(?:[^"\\]|\\.)*")'

@@ -65,3 +65,13 @@ def check_target(seen: Frame, now: Frame, x: int, y: int) -> Verdict:
     if best < MIN_SCORE or best - runner_up < MIN_LEAD:
         return lost
     return Verdict("moved", area_left + bx + (x - left), area_top + by + (y - top), best)
+
+
+def visibly_different(a: Frame, b: Frame) -> bool:
+    """Ignores compression noise and tiny changes such as a blinking caret."""
+    if a.seq == b.seq:
+        return False
+    if (a.width, a.height) != (b.width, b.height):
+        return True
+    changed = np.count_nonzero(cv2.absdiff(a.gray(), b.gray()) > 16)
+    return changed > a.width * a.height / 1000

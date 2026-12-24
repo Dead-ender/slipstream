@@ -34,6 +34,7 @@ def test_type_roundtrips_quotes_newline_unicode():
 ])
 def test_each_verb(line, expected):
     assert one(line) == expected
+    assert str(expected) == line
 
 
 @pytest.mark.parametrize("line", ["explode 1 2", "click ten 20", "click 10", 'type "open', "key"])
