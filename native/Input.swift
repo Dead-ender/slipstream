@@ -1,14 +1,17 @@
 import AppKit
 
-/// Posts mouse and keyboard events.
+/// Posts mouse and keyboard events, only to apps the user lets us control.
 enum Input {
-    static let marker: Int64 = 0x511B  // identifies our own events to the key monitor
+    struct Failure: Error {
+        let reason: String
+        var denied = false
+    }
 
-    struct Failure: Error { let reason: String }
+    /// Wraps the posting of Esc, which is also our own stop shortcut while the agent works.
+    static var aroundEscape: (() -> Void) -> Void = { $0() }
 
     private static let source: CGEventSource? = {
         let source = CGEventSource(stateID: .privateState)  // ignores keys the user is holding
-        source?.userData = marker
         return source
     }()
 
@@ -31,10 +34,15 @@ enum Input {
     ]
 
     static func perform(_ m: [String: Any]) throws {
-        guard AXIsProcessTrusted() else { throw Failure(reason: "Accessibility permission is missing") }
         let point = CGPoint(x: m["x"] as? Double ?? 0, y: m["y"] as? Double ?? 0)
         let text = m["text"] as? String ?? ""
-        switch m["kind"] as? String {
+        let kind = m["kind"] as? String
+        switch kind {
+        case "click", "scroll": try requireControl(of: app(at: point))
+        case "type", "key": try requireControl(of: NSWorkspace.shared.frontmostApplication)
+        default: break
+        }
+        switch kind {
         case "move":
             mouse(.mouseMoved, point)
         case "click":
@@ -55,6 +63,38 @@ enum Input {
         default:
             throw Failure(reason: "unknown command")
         }
+    }
+
+    /// With `ask`, macOS asks the user about apps they have not allowed yet. The answer comes
+    /// later, so the result describes only what is allowed now.
+    @discardableResult
+    static func canControl(_ bundles: [String], ask: Bool = false) -> Bool {
+        var options: [String: Any] = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: ask]
+        if #available(macOS 27.3, *) {
+            options[kAXTrustedCheckOptionTargetBundleIdentifier as String] = bundles
+        }
+        return AXIsProcessTrustedWithOptions(options as CFDictionary)
+    }
+
+    private static func requireControl(of app: NSRunningApplication?) throws {
+        guard let bundle = app?.bundleIdentifier, canControl([bundle], ask: true) else {
+            throw Failure(reason: "Slipstream may not control \(app?.localizedName ?? "this app")", denied: true)
+        }
+    }
+
+    /// The app whose window is topmost at a point.
+    private static func app(at point: CGPoint) -> NSRunningApplication? {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        let windows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
+        for window in windows {  // front to back
+            guard let pid = window[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(),
+                window[kCGWindowAlpha as String] as? Double ?? 1 > 0,
+                let raw = window[kCGWindowBounds as String] as? NSDictionary,
+                let bounds = CGRect(dictionaryRepresentation: raw), bounds.contains(point)
+            else { continue }
+            return NSRunningApplication(processIdentifier: pid)
+        }
+        return nil
     }
 
     private static func mouse(_ type: CGEventType, _ point: CGPoint) {
@@ -102,7 +142,7 @@ enum Input {
             guard let flag = modifiers[part] else { throw Failure(reason: "unknown modifier: \(part)") }
             flags.insert(flag)
         }
-        key(code, flags)
+        if code == 53 { aroundEscape { key(code, flags) } } else { key(code, flags) }
     }
 
     private static func openApp(_ name: String) throws {

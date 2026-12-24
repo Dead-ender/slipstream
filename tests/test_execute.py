@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from slipstream.commands import Command
-from slipstream.execute import CommandFailed, ExecuteLoop
+from slipstream.execute import CommandFailed, ControlDenied, ExecuteLoop
 from slipstream.infer import Planned
 from slipstream.metrics import Trace
 from slipstream.state import Intent, LatestSlot
@@ -246,3 +246,16 @@ async def test_command_the_mac_rejects_leads_to_another_look(rig):
     rig.plan(Command("key", text="hyper+q"), Command("key", text="tab"))
     await rig.drain()
     assert rig.reinfers == 1 and rig.executed == []
+
+
+async def test_app_we_may_not_control_ends_the_request(rig):
+    async def refuse(cmd, x, y):
+        raise ControlDenied("Slipstream may not control Mail")
+
+    told = []
+    rig.ex.on_denied = told.append
+    rig.driver.send = refuse
+    rig.plan(CLICK, Command("key", text="tab"))
+    await rig.drain()
+    assert told == ["Slipstream may not control Mail"]
+    assert rig.reinfers == 0 and rig.cancels == 1 and rig.executed == []

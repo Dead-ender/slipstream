@@ -192,3 +192,21 @@ def test_quota_trials_are_repeated_not_scored():
     assert hit_quota(refused)
     assert hit_quota({"events": [], "error": "StreamInterrupted: You exceeded your current quota, please"})
     assert not hit_quota({"events": [{"name": "infer_error", "message": "no answer in time"}], "error": "TimeoutError: "})
+
+
+def test_trial_that_never_started_is_recorded_as_a_failure(cfg):
+    from types import SimpleNamespace
+
+    from bench.run import measure
+    from slipstream.model import Usage
+
+    client = SimpleNamespace(usage=Usage(cfg.model))
+    row = measure(TASKS["click"], "full", 0, cfg, Trace(), [], client, "StreamInterrupted: session did not open in time")
+    assert row["ok"] is False and row["first_action_ms"] is None and "did not open" in row["error"]
+
+
+def test_page_works_without_the_benchmark():
+    """The live demo opens the same page in an ordinary browser."""
+    from bench.chrome import TESTBED
+
+    assert "window.report ?" in TESTBED.read_text()

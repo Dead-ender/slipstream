@@ -22,6 +22,10 @@ class CommandFailed(RuntimeError):
     """The Mac could not perform a command, for example an unknown key name."""
 
 
+class ControlDenied(CommandFailed):
+    """macOS does not let us control that app. Looking again would not help."""
+
+
 class Driver(Protocol):
     async def send(self, cmd: Command, x_pt: float, y_pt: float) -> None: ...
 
@@ -45,6 +49,7 @@ class ExecuteLoop:
         self.confirm, self._reinfer = confirm, reinfer
         self._on_executed, self._cancel = on_executed, cancel
         self.on_done: Callable[[str], None] = lambda text: None
+        self.on_denied: Callable[[str], None] = lambda message: None
         self._stops = 0
         self._idle_since_ns = 0  # when the previous command finished
         self._last_action = 0.0
@@ -63,6 +68,11 @@ class ExecuteLoop:
             planned = await self._queue.get()
             try:
                 await self._handle(planned)
+            except ControlDenied as e:
+                self._drop(planned, f"denied: {e}")
+                self._flush()
+                self._cancel()
+                self.on_denied(str(e))
             except CommandFailed as e:
                 self._look_again(planned, f"failed: {e}")
             finally:

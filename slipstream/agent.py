@@ -30,6 +30,7 @@ class Agent:
         )
         self.infer.on_status = lambda message: self._show("error", message)
         self.execute.on_done = self._done
+        self.execute.on_denied = lambda message: self._show("error", message)
         helper.on_message = self._receive
         self._confirming: asyncio.Future | None = None
         self._latency = ""
@@ -54,7 +55,7 @@ class Agent:
     async def _first_credit(self) -> None:
         await self._helper.ready()
         self._helper.post("credit")
-        self._show("idle", "Hold Right Option and speak")
+        self._show("idle", "Hold Control+Option+S and speak")
 
     # From the Mac
 
@@ -95,7 +96,7 @@ class Agent:
 
     async def _confirm(self, cmd: Command) -> bool:
         what = f"click “{cmd.label}”" if cmd.kind == "click" else str(cmd)
-        self._show("confirm", f"Tap Right Option to {what}, or Esc to stop")
+        self._show("confirm", f"Tap Control+Option+S to {what}, or Esc to stop")
         self._confirming = asyncio.get_running_loop().create_future()
         try:
             async with asyncio.timeout(CONFIRM_TIMEOUT_S):

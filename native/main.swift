@@ -1,19 +1,20 @@
 import AVFoundation
 import AppKit
+import Carbon.HIToolbox
 import Speech
 
 /// Holds the macOS permissions and does what only a native app can: capture, speech,
 /// the talk key, input events and the overlay. All decisions are made in Python.
 final class App: NSObject, NSApplicationDelegate {
-    private static let rightOption: UInt16 = 61
-    private static let escape: UInt16 = 53
     private static let tapLimit: UInt64 = 200_000_000
 
     private let bridge: Bridge
     private let capture: Capture
     private let speech: Speech
     private let overlay = Overlay()
-    private var monitor: Any?
+    private let talkKey = HotKey(code: kVK_ANSI_S, modifiers: controlKey | optionKey)
+    private let stopKey = HotKey(code: kVK_Escape, modifiers: 0)  // enabled only while working
+    private var active = false
     private var pressedAt: UInt64?
     private var talking = false
     private var confirming = false
@@ -33,15 +34,16 @@ final class App: NSObject, NSApplicationDelegate {
         ) { [self] _ in Task { await capture.restart() } }
         Task { @MainActor in
             await requestPermissions()
-            monitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [self] in key($0) }
+            setUpKeys()
             if CGPreflightScreenCaptureAccess() { await capture.start() }
         }
     }
 
     private func requestPermissions() async {
         let screen = CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()
-        let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        let accessibility = AXIsProcessTrustedWithOptions(prompt)
+        // Apps to ask about now. Any other app is asked about when a request first needs it.
+        let apps = Array(CommandLine.arguments.dropFirst(2))
+        let control = apps.isEmpty ? AXIsProcessTrusted() : Input.canControl(apps, ask: true)
         let microphone = await AVCaptureDevice.requestAccess(for: .audio)
         let recognition = await withCheckedContinuation { done in
             SFSpeechRecognizer.requestAuthorization { done.resume(returning: $0 == .authorized) }
@@ -49,7 +51,7 @@ final class App: NSObject, NSApplicationDelegate {
         bridge.send(
             "permissions",
             [
-                "Screen Recording": screen, "Accessibility": accessibility, "Microphone": microphone,
+                "Screen Recording": screen, apps.isEmpty ? "Control of at least one app" : "Control of \(apps.joined(separator: ", "))": control, "Microphone": microphone,
                 "Speech Recognition": recognition, "On-device speech model": speech.onDevice,
             ])
     }
@@ -61,10 +63,14 @@ final class App: NSObject, NSApplicationDelegate {
         case "overlay":
             let state = m["state"] as? String ?? ""
             confirming = state == "confirm"
+            setActive(["listening", "working", "confirm"].contains(state))
             overlay.show(state: state, text: m["text"] as? String ?? "")
         case "input":
             var ack: [String: Any] = ["id": m["id"] ?? 0]
-            do { try Input.perform(m) } catch let e as Input.Failure { ack["error"] = e.reason } catch {
+            do { try Input.perform(m) } catch let e as Input.Failure {
+                ack["error"] = e.reason
+                ack["denied"] = e.denied
+            } catch {
                 ack["error"] = error.localizedDescription
             }
             bridge.send("ack", ack)
@@ -73,14 +79,21 @@ final class App: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func key(_ event: NSEvent) {
-        if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == Input.marker { return }
-        if event.type == .keyDown {
-            if event.keyCode == Self.escape { bridge.send("esc") }
-            return
+    private func setUpKeys() {
+        talkKey.onPress = { [self] in talkKeyDown() }
+        talkKey.onRelease = { [self] in talkKeyUp() }
+        stopKey.onPress = { [self] in bridge.send("esc") }
+        if !talkKey.enable(true) { bridge.send("error", ["text": "Control+Option+S is used by another app"]) }
+        Input.aroundEscape = { [self] post in
+            stopKey.enable(false)
+            post()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [self] in stopKey.enable(active) }
         }
-        guard event.keyCode == Self.rightOption else { return }
-        if event.modifierFlags.contains(.option) { talkKeyDown() } else { talkKeyUp() }
+    }
+
+    private func setActive(_ on: Bool) {
+        active = on
+        stopKey.enable(on)
     }
 
     private func talkKeyDown() {
@@ -116,7 +129,7 @@ final class App: NSObject, NSApplicationDelegate {
     }
 }
 
-guard CommandLine.arguments.count == 2, let bridge = Bridge(path: CommandLine.arguments[1]) else {
+guard CommandLine.arguments.count >= 2, let bridge = Bridge(path: CommandLine.arguments[1]) else {
     FileHandle.standardError.write(Data("Slipstream.app is started by `python -m slipstream`.\n".utf8))
     exit(1)
 }

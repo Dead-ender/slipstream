@@ -139,7 +139,8 @@ async def trial(chrome: Chrome, cfg: Config, task: Task, variant: str, seed: int
 
 
 def measure(task, variant, seed, cfg, trace, log, client, error) -> dict:
-    end = next(e["t_ns"] for e in trace.events if e["name"] == "talk_end")
+    # No talk_end means setup failed before any speech: a failed trial with no timings.
+    end = next((e["t_ns"] for e in trace.events if e["name"] == "talk_end"), 0)
     executed = [e for e in trace.events if e["name"] == "executed" and e["kind"] != "move"]
     ok, wrong = judge(task.expected, [event for _, event in log])
     guess = next((e["name"][12:] for e in trace.events if e["name"].startswith("speculation_")), None)

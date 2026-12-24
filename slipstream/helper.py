@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .commands import Command
-from .execute import CommandFailed
+from .execute import CommandFailed, ControlDenied
 
 APP = Path(__file__).resolve().parent.parent / "build" / "Slipstream.app"
 
@@ -37,12 +37,14 @@ class Helper:
     async def listen(self) -> None:
         self._server = await asyncio.start_unix_server(self._accept, self.path)
 
-    async def launch(self) -> None:
+    async def launch(self, ask_control_of: tuple[str, ...] = ()) -> None:
         if not APP.exists():
             raise SystemExit("Slipstream.app is not built. Run native/build.sh first.")
         await self.listen()
         # `open` makes the app, not this terminal, the owner of its permissions.
-        process = await asyncio.create_subprocess_exec("open", "-n", "-g", APP, "--args", self.path)
+        process = await asyncio.create_subprocess_exec(
+            "open", "-n", "-g", APP, "--args", self.path, *ask_control_of
+        )
         await process.wait()
         try:
             async with asyncio.timeout(10):
@@ -83,7 +85,8 @@ class Helper:
         if ack is None or ack.done():
             return
         if message.get("error"):
-            ack.set_exception(CommandFailed(message["error"]))
+            kind = ControlDenied if message.get("denied") else CommandFailed
+            ack.set_exception(kind(message["error"]))
         else:
             ack.set_result(None)
 

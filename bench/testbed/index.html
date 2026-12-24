@@ -18,17 +18,27 @@
   #banner { height: 80px; border-radius: 6px; background: #fff3cd; border: 1px solid #e6d58a; display: grid; place-items: center; }
   form { width: 420px; } label { display: block; margin-bottom: 14px; }
   input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 9px; font: inherit; border: 1px solid #bbb; border-radius: 6px; }
+  #toast { position: fixed; right: 24px; top: 84px; padding: 12px 18px; border-radius: 8px; background: #1a7f37;
+           color: #fff; font-size: 18px; opacity: 0; transition: opacity .2s; }
   #spinner { width: 60px; height: 60px; background: #48f; animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 </style>
-<div id="code"></div>
+<div id="code"></div><div id="toast"></div>
 <nav></nav>
 <main><div id="actions"></div><form onsubmit="return false"></form></main>
 <script>
   const params = new URLSearchParams(location.search);
-  document.getElementById("code").textContent = "Session " + params.get("code");
+  document.getElementById("code").textContent = params.get("code") ? "Session " + params.get("code") : "Slipstream test page";
   // Ground truth. `report` is a binding the benchmark installs.
-  const log = (what) => window.report(what);
+  // Opened by hand, the page shows the event instead.
+  const log = (what) => (window.report ? window.report(what) : toast(what));
+  const toast = (what) => {
+    const t = document.getElementById("toast");
+    t.textContent = "Clicked: " + what;
+    t.style.opacity = 1;
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => (t.style.opacity = 0), 2500);
+  };
 
   let seed = Number(params.get("seed")) + 1;
   const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);

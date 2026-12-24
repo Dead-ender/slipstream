@@ -7,7 +7,7 @@ import pytest
 
 from slipstream.agent import Agent
 from slipstream.commands import Command
-from slipstream.execute import CommandFailed
+from slipstream.execute import CommandFailed, ControlDenied
 from slipstream.helper import Helper, HelperGone
 from slipstream.metrics import Trace
 from slipstream.model import ModelClient
@@ -31,6 +31,7 @@ class FakeMac:
 
     def __init__(self, path, reject=False):
         self.path, self.reject, self.received = path, reject, []
+        self.deny = False
 
     async def __aenter__(self):
         self.reader, self.writer = await asyncio.open_unix_connection(self.path)
@@ -48,7 +49,7 @@ class FakeMac:
             self.received.append(msg)
             if msg["type"] == "input":
                 error = "unknown key" if self.reject else None
-                self.writer.write(pack("ack", id=msg["id"], error=error))
+                self.writer.write(pack("ack", id=msg["id"], error=error, denied=self.deny))
 
     def send(self, data):
         self.writer.write(data)
@@ -99,6 +100,15 @@ async def test_rejected_command_raises(helper):
         reading = asyncio.create_task(helper.run())
         with pytest.raises(CommandFailed, match="unknown key"):
             await helper.send(Command("key", text="hyper+q"), 0, 0)
+        reading.cancel()
+
+
+async def test_denied_app_is_reported_as_such(helper):
+    async with FakeMac(helper.path, reject=True) as mac:
+        mac.deny = True
+        reading = asyncio.create_task(helper.run())
+        with pytest.raises(ControlDenied):
+            await helper.send(Command("click", x=1, y=2), 0, 0)
         reading.cancel()
 
 
