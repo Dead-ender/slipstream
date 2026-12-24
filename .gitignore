@@ -8,3 +8,4 @@ build/
 resume/
 *.mov
 bench/results/raw/
+traces/

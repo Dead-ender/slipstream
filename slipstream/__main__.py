@@ -1,0 +1,86 @@
+"""python -m slipstream [doctor|run]"""
+
+import argparse
+import asyncio
+from pathlib import Path
+
+from websockets.exceptions import InvalidStatus
+
+from .agent import Agent
+from .config import Config
+from .helper import Helper, HelperGone
+from .metrics import Trace
+from .model import ModelClient
+
+
+async def doctor(cfg: Config) -> bool:
+    """Check the API key and the macOS permissions. Makes no billable request."""
+    results: dict[str, bool] = {}
+    client = ModelClient(cfg)
+    try:
+        await client.connect()
+        results["OpenAI connection"] = True
+    except (OSError, InvalidStatus):
+        results["OpenAI connection"] = False
+    finally:
+        await client.close()
+
+    helper = Helper()
+    permissions = asyncio.get_running_loop().create_future()
+
+    def receive(message: dict, payload: bytes) -> None:
+        if message["type"] == "permissions" and not permissions.done():
+            permissions.set_result({k: v for k, v in message.items() if k not in ("type", "size")})
+
+    helper.on_message = receive
+    reading = None
+    try:
+        await helper.launch()
+        reading = asyncio.create_task(helper.run())
+        print("Answer any permission prompts that macOS shows...")
+        async with asyncio.timeout(120):
+            results |= await permissions
+    except TimeoutError:
+        results["Permission prompts answered"] = False
+    finally:
+        if reading:
+            reading.cancel()
+        await helper.close()
+
+    for name, ok in results.items():
+        print(f"{'OK     ' if ok else 'MISSING'}  {name}")
+    if not all(results.values()):
+        print("\nGrant missing permissions to Slipstream in System Settings > Privacy & Security,")
+        print("then run doctor again.")
+    return all(results.values())
+
+
+async def run(cfg: Config, trace_file: Path | None) -> None:
+    helper = Helper()
+    agent = Agent(cfg, helper, ModelClient(cfg), Trace(trace_file))
+    try:
+        await helper.launch()
+        print("Hold Right Option and speak. Esc stops the agent. Ctrl-C quits.")
+        await agent.run()
+    finally:
+        await helper.close()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="slipstream")
+    parser.add_argument("command", choices=["doctor", "run"])
+    parser.add_argument("--trace", type=Path, help="append timing events, including your words, to this file")
+    args = parser.parse_args()
+    cfg = Config.load()
+    try:
+        if args.command == "doctor":
+            raise SystemExit(0 if asyncio.run(doctor(cfg)) else 1)
+        asyncio.run(run(cfg, args.trace))
+    except HelperGone as e:
+        raise SystemExit(str(e))
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

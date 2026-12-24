@@ -19,6 +19,10 @@ ACTION_SETTLE_S = 0.06  # about two captured frames
 POINTED = {"click", "move", "scroll"}
 
 
+class CommandFailed(RuntimeError):
+    """The Mac could not perform a command, for example an unknown key name."""
+
+
 class Driver(Protocol):
     async def send(self, cmd: Command, x_pt: float, y_pt: float) -> None: ...
 
@@ -60,6 +64,8 @@ class ExecuteLoop:
             planned = await self._queue.get()
             try:
                 await self._handle(planned)
+            except CommandFailed as e:
+                self._look_again(planned, f"failed: {e}")
             finally:
                 self._idle_since_ns = time.monotonic_ns()
                 self._queue.task_done()

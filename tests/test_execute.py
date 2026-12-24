@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from slipstream.commands import Command
-from slipstream.execute import ExecuteLoop
+from slipstream.execute import CommandFailed, ExecuteLoop
 from slipstream.infer import Planned
 from slipstream.metrics import Trace
 from slipstream.state import Intent, LatestSlot
@@ -236,3 +236,13 @@ async def test_done_reaches_the_user_not_the_mac(rig):
     rig.plan(Command("done", text="Saved it"))
     await rig.drain()
     assert said == ["Saved it"] and rig.driver.sent == []
+
+
+async def test_command_the_mac_rejects_leads_to_another_look(rig):
+    async def refuse(cmd, x, y):
+        raise CommandFailed("unknown key")
+
+    rig.driver.send = refuse
+    rig.plan(Command("key", text="hyper+q"), Command("key", text="tab"))
+    await rig.drain()
+    assert rig.reinfers == 1 and rig.executed == []
