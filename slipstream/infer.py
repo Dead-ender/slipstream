@@ -60,6 +60,7 @@ class _Generation:
     frame: Frame | None = None
     held: list[Command] = field(default_factory=list)
     look: bool = False
+    done: bool = False
     error: Exception | None = None
     task: asyncio.Task | None = None
 
@@ -190,7 +191,7 @@ class InferLoop:
                 if failures == MAX_FAILURES:
                     self._report(f"model request failed: {generation.error}")
                     return
-            elif generation.look or self._relook:
+            elif self._relook or not generation.done:  # asked to look, or the plan just ended
                 failures = 0
                 looks += 1
                 if looks > MAX_LOOKS:
@@ -251,6 +252,7 @@ class InferLoop:
                     return
                 if self._cfg.normalized:
                     cmd = to_pixels(cmd, g.frame.width, g.frame.height)
+                g.done = g.done or cmd.kind == "done"
                 if cmd.kind == "look":
                     g.look = True
                 elif self._cfg.stream_exec:
@@ -261,19 +263,21 @@ class InferLoop:
         try:
             g.frame, parent = await self._context(fresh)
             self._trace.mark("infer_start", warm=bool(parent), speculative=not g.released)
-            first = True
+            first, answer = True, ""
             stream = self._client.stream(g.frame, g.text, list(self._history), parent)
             async with aclosing(stream) as deltas:
                 async for delta in deltas:
                     if first:
                         self._trace.mark("first_token")
                         first = False
+                    answer += delta
                     accept(parser.feed(delta))
                     if g.look and self._cfg.stream_exec:
                         return  # nothing after look can be used
             accept(parser.close())
             for cmd in buffered:
                 self._add(g, cmd)
+            self._trace.mark("answer", text=answer)
             self._trace.mark("infer_end", cost_usd=self._client.usage.cost_usd)
         except (StreamInterrupted, ParseError, BudgetExceeded, OSError, WebSocketException) as e:
             self._trace.mark("infer_error", error=type(e).__name__, message=str(e))

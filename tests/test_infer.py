@@ -328,3 +328,18 @@ async def test_guessing_can_wait_for_a_pause(cfg):
         await asyncio.sleep(0.1)
         assert fake.generations == []
         await rig.until(lambda: fake.generations)
+
+
+async def test_plan_without_done_or_look_is_checked_with_another_look(cfg):
+    script = lambda p: 'done "ok"\n' if "Already done" in last_text(p) else 'click 5 5 "menu"\n'
+    async with FakeOpenAI(script) as fake, Rig(cfg, fake) as rig:
+        await rig.say("click menu")
+        await rig.until(lambda: [c.kind for c in rig.ran] == ["click", "done"])
+        assert len(fake.generations) == 2
+
+
+async def test_done_is_reported_once(rig):
+    await rig.say("click save")
+    await rig.until(lambda: rig.ran and rig.ran[-1].kind == "done")
+    await asyncio.sleep(0.05)
+    assert [c.kind for c in rig.ran].count("done") == 1

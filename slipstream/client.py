@@ -28,6 +28,10 @@ class WholeResponseClient(_Client, Protocol):
 
 
 def make_client(cfg: Config, whole_responses: bool = False):
+    if cfg.live:
+        from .gemini_live import GeminiLiveClient
+
+        return GeminiLiveClient(cfg)
     if cfg.gemini:
         from .gemini import GeminiClient
 

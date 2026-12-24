@@ -64,14 +64,14 @@ async def test_history_is_included(client, fake):
 
 
 async def test_abandoned_stream_events_not_delivered(cfg):
-    script = lambda p: "A" * 400 if "first" in last_text(p) else "B" * 40
+    script = lambda p: "A" * 400 if "alpha" in last_text(p) else "B" * 40
     async with FakeOpenAI(script, tokens_per_s=500) as fake:
         c = ModelClient(cfg, url=fake.url)
         await c.connect()
-        a = c.stream(make_frame(), "first", [], None)
+        a = c.stream(make_frame(), "alpha", [], None)
         assert set(await anext(a)) == {"A"}
         await a.aclose()
-        assert set(await collect(c.stream(make_frame(), "second", [], None))) == {"B"}
+        assert set(await collect(c.stream(make_frame(), "beta", [], None))) == {"B"}
         lanes = [r["stream_id"] for r in fake.requests]
         assert lanes[0] != lanes[1]
         await c.close()

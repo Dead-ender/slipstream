@@ -168,3 +168,27 @@ def test_variants_that_change_nothing_are_skipped():
     gemini = Config(api_key="x", model="gemini-3.5-flash-lite")
     assert "no_warm" not in useful_variants(["full", "no_warm", "no_speculate"], gemini)
     assert "no_warm" in useful_variants(["full", "no_warm"], Config(api_key="x", model="gpt-6-luna"))
+
+
+async def test_batched_baseline_looks_again_when_a_plan_just_ends(cfg):
+    http, client, slot = rig(cfg, 'click 5 5 "a"\n', 'done "x"\n')
+    driver = Driver()
+    await run_baseline(client, slot, "click a", driver, Trace(), batched=True)
+    assert len(driver.sent) == 1 and len(http.requests) == 2
+
+
+def test_request_says_whether_anything_has_been_done():
+    from slipstream.prompt import request_text
+
+    assert "Nothing has been done yet" in request_text("click a", [])
+    later = request_text("click a", ['click 1 1 "a"'])
+    assert "Nothing has been done" not in later and 'click 1 1 "a"' in later
+
+
+def test_quota_trials_are_repeated_not_scored():
+    from bench.run import hit_quota
+
+    refused = {"events": [{"name": "infer_error", "message": "HTTP 429: You exceeded your current quota"}], "error": None}
+    assert hit_quota(refused)
+    assert hit_quota({"events": [], "error": "StreamInterrupted: You exceeded your current quota, please"})
+    assert not hit_quota({"events": [{"name": "infer_error", "message": "no answer in time"}], "error": "TimeoutError: "})

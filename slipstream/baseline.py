@@ -41,9 +41,5 @@ async def run_baseline(
             await driver.send(cmd, cmd.x / frame.scale, cmd.y / frame.scale)
             trace.mark("executed", kind=cmd.kind, label=cmd.label, x=cmd.x, y=cmd.y)
             history.append(as_written)
-        else:
-            if batched:  # everything ran and nothing asked for another look
-                trace.mark("done", text="")
-                return
         await settle(slot)
     trace.mark("status", message="stopped: too many steps")

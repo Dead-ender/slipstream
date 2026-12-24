@@ -38,6 +38,8 @@ VARIANTS: dict[str, dict] = {
     "no_validate": {"validate": False},
 }
 TIMEOUT_S = 15
+QUOTA_WAIT_S = 45
+MAX_REFUSED = 20
 RESULTS = Path(__file__).parent / "results"
 
 
@@ -53,6 +55,11 @@ def order_of_runs(tasks: list[str], variants: list[str], n: int) -> list[tuple[s
 def useful_variants(names: list[str], cfg: Config) -> list[str]:
     """Drop variants that switch off something this provider does not have."""
     return [n for n in names if not VARIANTS.get(n) or replace(cfg, **VARIANTS[n]) != cfg]
+
+
+def hit_quota(row: dict) -> bool:
+    messages = [row["error"] or ""] + [e.get("message") or "" for e in row["events"]]
+    return any("quota" in m for m in messages)
 
 
 async def replay(events, page: Page) -> None:
@@ -148,6 +155,7 @@ def measure(task, variant, seed, cfg, trace, log, client, error) -> dict:
         "complete_ms": round((log[-1][0] - end) / 1e6, 1) if ok else None,
         "guess": guess,
         "requests": sum(e["name"] in ("infer_start", "warm_start") for e in trace.events),
+        "answers": [e["text"] for e in trace.events if e["name"] == "answer"],
         "input_tokens": client.usage.input,
         "cached_tokens": client.usage.cached,
         "output_tokens": client.usage.output,
@@ -163,26 +171,39 @@ async def main_async(args) -> Path:
     runs = order_of_runs(args.tasks, useful_variants(args.variants, cfg), args.n)
     runs = [r for r in runs if r[1] != "no_validate" or TASKS[r[0]].shifts]
     path = RESULTS / f"{datetime.now():%Y%m%d-%H%M%S}-{args.model}{args.tag}.jsonl"
-    spent, finished = 0.0, 0
+    spent, finished, began = 0.0, 0, time.monotonic()
+    refused, open_again = 0, asyncio.Event()
+    open_again.set()
     gate = asyncio.Semaphore(args.parallel)
 
     async with Chrome() as chrome:
         with open(path, "w", buffering=1) as out:
 
             async def one(task: str, variant: str, seed: int) -> None:
-                nonlocal spent, finished
+                nonlocal spent, finished, refused
                 async with gate:
                     if spent >= args.budget:
                         return
-                    row = await trial(chrome, cfg, TASKS[task], variant, seed, args.release)
-                    spent += row["cost_usd"]
+                    while True:
+                        await open_again.wait()
+                        row = await trial(chrome, cfg, TASKS[task], variant, seed, args.release)
+                        spent += row["cost_usd"]
+                        if not hit_quota(row):
+                            break
+                        # Our account's limit says nothing about the agent: wait, then repeat.
+                        refused += 1
+                        if refused > MAX_REFUSED:
+                            raise SystemExit("Stopped: the API quota keeps running out.")
+                        if open_again.is_set():
+                            open_again.clear()
+                            asyncio.get_running_loop().call_later(QUOTA_WAIT_S, open_again.set)
                     finished += 1
                     out.write(json.dumps(row) + "\n")
-                    print(f"{finished}/{len(runs)} {task:10} {variant:16} {'ok ' if row['ok'] else 'BAD'} "
+                    print(f"{time.monotonic() - began:4.0f}s {finished}/{len(runs)} {task:10} {variant:16} {'ok ' if row['ok'] else 'BAD'} "
                           f"{row['first_action_ms']} ms  {row['error'] or ''}", flush=True)  # fmt: skip
 
             await asyncio.gather(*(one(*r) for r in runs))
-    print(f"\n{finished} of {len(runs)} trials, about ${spent:.3f}\n{path}")
+    print(f"\n{finished} of {len(runs)} trials, about ${spent:.3f} at list price, {refused} repeated after quota errors\n{path}")
     if finished < len(runs):
         print("Stopped early: budget reached.")
     return path
@@ -195,7 +216,7 @@ def main() -> None:
     p.add_argument("--model", default=Config.model)
     p.add_argument("--tasks", nargs="+", choices=list(TASKS), default=list(TASKS))
     p.add_argument("--variants", nargs="+", choices=every, default=every)
-    p.add_argument("--parallel", type=int, default=4)
+    p.add_argument("--parallel", type=int, default=3)
     p.add_argument("--release", type=float, default=RELEASE_S, help="seconds from last word to key release")
     p.add_argument("--budget", type=float, default=1.0, help="stop after spending about this many USD")
     p.add_argument("--tag", default="", help="added to the result file name")
