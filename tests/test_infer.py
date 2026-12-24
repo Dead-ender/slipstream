@@ -343,3 +343,11 @@ async def test_done_is_reported_once(rig):
     await rig.until(lambda: rig.ran and rig.ran[-1].kind == "done")
     await asyncio.sleep(0.05)
     assert [c.kind for c in rig.ran].count("done") == 1
+
+
+async def test_good_commands_before_a_bad_line_run_even_when_not_streaming(cfg):
+    script = lambda p: 'done "ok"\n' if "Already done" in last_text(p) else 'click 5 5 "a"\nexplode\n'
+    async with FakeOpenAI(script) as fake, Rig(replace(cfg, stream_exec=False), fake) as rig:
+        await rig.say("click a")
+        await rig.until(lambda: [c.kind for c in rig.ran] == ["click", "done"])
+        assert len(fake.generations) == 2

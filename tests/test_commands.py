@@ -90,3 +90,8 @@ def test_commands_before_a_malformed_line_are_not_lost():
     assert p.feed("look\nexplode\n") == [Command("look")]
     with pytest.raises(ParseError):
         p.close()
+
+
+@pytest.mark.parametrize("line", ['done "Saved it"', "done Saved it"])
+def test_done_summary_needs_no_quotes(line):
+    assert one(line) == Command("done", text="Saved it")

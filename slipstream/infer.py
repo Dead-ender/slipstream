@@ -281,6 +281,9 @@ class InferLoop:
             self._trace.mark("infer_end", cost_usd=self._client.usage.cost_usd)
         except (StreamInterrupted, ParseError, BudgetExceeded, OSError, WebSocketException) as e:
             self._trace.mark("infer_error", error=type(e).__name__, message=str(e))
+            if isinstance(e, ParseError):  # the lines before the bad one were fine
+                for cmd in buffered:
+                    self._add(g, cmd)
             g.error = e
 
     def _add(self, g: _Generation, cmd: Command) -> None:

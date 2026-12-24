@@ -78,7 +78,7 @@ _GRAMMAR = {
     "scroll": re.compile(rf"scroll {_INT} {_INT} {_INT}"),
     "type": re.compile(rf"type {_STR}"),
     "open": re.compile(rf"open {_STR}"),
-    "done": re.compile(rf"done(?: {_STR})?"),
+    "done": re.compile(r"done(?: (.*))?"),  # models often leave the quotes off
     "key": re.compile(r"key (\S+)"),
     "look": re.compile(r"look"),
 }
@@ -111,6 +111,9 @@ def parse_line(line: str) -> Command:
             return Command(kind, text=a[0].lower())
         case "look":
             return Command(kind)
+        case "done":
+            text = (a[0] or "").strip()
+            return Command(kind, text=_string(text) if text.startswith('"') else text)
         case _:
             return Command(kind, text=_string(a[0]))
 
