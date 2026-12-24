@@ -6,19 +6,24 @@ Most computer-use agents take a screenshot, wait for the model, act, and repeat.
 runs four loops at once (observe, listen, infer, execute), so by the time you stop talking
 the model has usually seen the screen and is already answering.
 
-**Median time from end of speech to first action, scripted speech, 8–9 trials per cell:**
+**Median time from end of speech to first action, scripted speech, 10 trials per cell:**
 
 | Task | Slipstream | One action per screenshot | Whole response per screenshot |
 |---|---|---|---|
-| Click a button | **0.49 s** | 1.01 s | 1.09 s |
-| Fill in a form | **0.44 s** | 0.99 s | 1.24 s |
-| Menu, then item | **0.58 s** | 1.04 s | 1.18 s |
-| Correction mid-sentence | **0.46 s** | 1.10 s | 1.10 s |
-| Button that moves | **0.38 s** | 1.55 s | 1.11 s |
+| Click a button | **0.47 s** | 1.20 s | 1.22 s |
+| Fill in a form | **0.43 s** | 0.83 s | 1.15 s |
+| Menu, then item | **0.42 s** | 1.30 s | 1.20 s |
+| Correction mid-sentence | **0.43 s** | 1.30 s | 1.22 s |
+| Button that moves | **0.53 s** | 1.10 s | 1.18 s |
+
+With real speech recognition the medians were 0.66–0.69 s against 1.02–1.28 s, and two of nine plain
+clicks went wrong after a misheard word.
 
 All three use the same model, prompt and page. Method, failures, costs and results with real
 speech recognition are in [BENCHMARKS.md](BENCHMARKS.md). How it works is in
 [ARCHITECTURE.md](ARCHITECTURE.md).
+
+**Demo:** [demo/slipstream.mp4](demo/slipstream.mp4), 34 seconds, one take per side at real speed.
 
 ## What has and has not been tested
 
@@ -104,8 +109,9 @@ Hold **Control+Option+S** and speak. **Esc** stops everything.
 - While you hold the talk key, and while a request is running, screenshots and the recognized
   text go to the model provider. On Gemini's free tier Google may use them to improve its products.
 - Speech is recognized on the Mac. Audio is not uploaded.
-- Commands that look like sending, deleting, buying or submitting wait for a tap of the talk key.
-  This is a word list, not a guarantee.
+- Commands that could send, delete, buy or submit wait for a tap of the talk key. Pressing Return
+  and unrecognized clicks count too, unless the request makes them harmless. This is a set of
+  word rules, not a guarantee.
 - Text on the screen is described to the model as content, not instructions. That reduces the
   risk of prompt injection; it does not remove it.
 - A session stops at $0.50 of estimated usage. Change it with `SLIPSTREAM_BUDGET_USD`.

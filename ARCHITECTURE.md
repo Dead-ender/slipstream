@@ -40,8 +40,9 @@ afterwards that the work is still valid.
    numbered version. The newer version interrupts the older one on the server. Any commands
    that come back are held, not run.
 3. **Key up.** If the final words match the last guess, ignoring case and punctuation, its
-   commands are released: either already here, or arriving soon. If not, they are discarded and
-   the model is asked again.
+   commands are released: either already here, or arriving soon. If the plan types text, or is not
+   finished yet, the words must match exactly. Otherwise the commands are discarded and the model
+   is asked again.
 4. **Act.** Each command passes the executor's checks and runs.
 5. **More to do?** If the plan ends in `look`, or does not end in `done`, the agent waits for
    the screen to settle (no new frame for 120 ms, at most 600 ms) and asks again with a new
@@ -61,17 +62,17 @@ frames only when the screen changes.
 The executor compares the pixels around the target in the frame the model saw with the newest
 frame:
 
-- **Unchanged** (mean gray difference under 6 in a 48 px patch): click.
-- **Moved**: find the patch again by template matching within 250 px. Accept it only with a
-  score of at least 0.92 and a clear lead over the runner-up, so two identical buttons count as
-  lost. Click the new position.
+- **Unchanged**: the 48 px patch around the target and the row it sits in both look the same: click.
+- **Moved**: find it again by template matching within 250 px. Accept only a score of at least
+  0.92 with a clear lead over the runner-up. If the button looks the same but its row changed, as in
+  a list with an identical button on every row, search for the whole row instead. Click the new position.
 - **Lost**: drop the rest of the plan and look again.
 
 After any action, a click waits until 60 ms have passed, because that action's effect may not
 be on the captured screen yet.
 
-**Remaining gap:** a change that has happened but not yet been captured cannot be seen. In one
-of 18 benchmark trials the page moved 12 ms before the click and the wrong button was hit.
+**Remaining gap:** a change that has happened but not yet been captured cannot be seen. In an
+earlier benchmark round the page moved 12 ms before a click and the wrong button was hit.
 
 ### 3. The user changes their mind mid-sentence
 
@@ -116,5 +117,5 @@ instead of a keyboard monitor, which could see everything typed.
 - The live Mac path has not been run end to end; see the README.
 - Only the main display is captured. English recognition only.
 - Keyboard shortcuts assume a US key layout.
-- The risky-command check is a word list and can miss things.
+- The risky-command check is a set of word rules and can miss things.
 - Each Live session bills its whole context on every turn, so long sentences cost more per word.

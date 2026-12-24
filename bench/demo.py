@@ -177,7 +177,7 @@ def render(scenes, out: Path) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(prog="bench.demo")
     p.add_argument("--out", type=Path, default=Path("demo/slipstream.mp4"))
-    p.add_argument("--tasks", nargs="+", choices=list(TASKS), default=["form", "menu", "moving", "correction"])
+    p.add_argument("--tasks", nargs="+", choices=list(TASKS), default=["menu", "moving", "correction"])
     p.add_argument("--seed", type=int, default=3)
     args = p.parse_args()
     with tempfile.TemporaryDirectory() as folder:
