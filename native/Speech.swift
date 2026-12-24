@@ -13,12 +13,14 @@ final class Speech {
     private var text = ""
     private var session = 0
     private var open = false
+    private var usingMicrophone = true
 
     init(bridge: Bridge) { self.bridge = bridge }
 
     var onDevice: Bool { recognizer?.supportsOnDeviceRecognition ?? false }
 
-    func start() {
+    /// Listens to the microphone, or plays a sound file into the recognizer at normal speed.
+    func start(file: URL? = nil) {
         // Drop an unfinished session silently: its `final` would pass for the new request.
         open = false
         task?.cancel()
@@ -30,16 +32,7 @@ final class Speech {
         request.shouldReportPartialResults = true
         request.requiresOnDeviceRecognition = true
         self.request = request
-        let input = engine.inputNode
-        input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
-            request.append(buffer)
-        }
-        do {
-            try engine.start()
-        } catch {
-            bridge.send("error", ["text": "Microphone failed: \(error.localizedDescription)"])
-        }
+        if let file { feed(file, to: request) } else { listen(for: request) }
         task = recognizer?.recognitionTask(with: request) { result, error in
             DispatchQueue.main.async { [self] in
                 guard id == session, open else { return }
@@ -54,9 +47,48 @@ final class Speech {
         }
     }
 
+    private func listen(for request: SFSpeechAudioBufferRecognitionRequest) {
+        usingMicrophone = true
+        let input = engine.inputNode
+        input.removeTap(onBus: 0)
+        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
+            request.append(buffer)
+        }
+        do {
+            try engine.start()
+        } catch {
+            bridge.send("error", ["text": "Microphone failed: \(error.localizedDescription)"])
+        }
+    }
+
+    /// For the benchmark. Reports `audio_end` when the last sound has been played in.
+    private func feed(_ url: URL, to request: SFSpeechAudioBufferRecognitionRequest) {
+        usingMicrophone = false
+        Thread.detachNewThread { [bridge] in
+            guard let file = try? AVAudioFile(forReading: url) else {
+                bridge.send("error", ["text": "Cannot read \(url.lastPathComponent)"])
+                return
+            }
+            let format = file.processingFormat
+            let size = AVAudioFrameCount(format.sampleRate / 50)  // 20 ms, like a live microphone
+            var due = Date()
+            while file.framePosition < file.length,
+                let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: size),
+                (try? file.read(into: buffer, frameCount: size)) != nil
+            {
+                due += Double(buffer.frameLength) / format.sampleRate
+                Thread.sleep(until: due)
+                request.append(buffer)
+            }
+            bridge.send("audio_end", ["t_ns": nowNs()])
+        }
+    }
+
     func stop() {
-        engine.stop()
-        engine.inputNode.removeTap(onBus: 0)
+        if usingMicrophone {
+            engine.stop()
+            engine.inputNode.removeTap(onBus: 0)
+        }
         request?.endAudio()
         let id = session
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.finalTimeout) { [self] in

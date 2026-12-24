@@ -70,7 +70,8 @@ async def replay(events, page: Page) -> None:
         page.on_message({"type": kind, "text": text, "size": 0}, b"")
 
 
-async def trial(chrome: Chrome, cfg: Config, task: Task, variant: str, seed: int, release_s: float) -> dict:
+async def trial(chrome: Chrome, cfg: Config, task: Task, variant: str, seed: int, release_s: float, speak=None) -> dict:
+    """`speak(page)` delivers the utterance; by default a scripted one is replayed."""
     trace = Trace()
     page = await chrome.page(seed, code=secrets.token_hex(4))
     # A budget per trial also stops a misbehaving one early.
@@ -89,10 +90,15 @@ async def trial(chrome: Chrome, cfg: Config, task: Task, variant: str, seed: int
         await client.connect()  # before the clock starts, for every variant
         if task.shifts:
             background.append(asyncio.create_task(shift()))
-        events = timeline(task, seed, release_s)
+        if speak is None:
+            events = timeline(task, seed, release_s)
+
+            async def speak(page: Page) -> None:
+                await replay(events, page)
+
         if variant in BASELINES:
             slot: LatestSlot[Frame] = LatestSlot()
-            final = asyncio.Event()
+            final, request = asyncio.Event(), []
 
             def receive(m: dict, payload: bytes) -> None:
                 if m["type"] == "frame":
@@ -101,15 +107,16 @@ async def trial(chrome: Chrome, cfg: Config, task: Task, variant: str, seed: int
                     trace.mark("talk_end")
                     speech_over.set()
                 elif m["type"] == "final":
+                    request.append(m["text"])
                     final.set()
 
             page.on_message = receive
             await page.start_frames()
             await slot.wait_newer(-1)
-            await replay(events, page)
+            await speak(page)
             await final.wait()
             await asyncio.wait_for(
-                run_baseline(client, slot, task.spoken, page, trace, BASELINES[variant], cfg.normalized), TIMEOUT_S
+                run_baseline(client, slot, request[0], page, trace, BASELINES[variant], cfg.normalized), TIMEOUT_S
             )
         else:
             agent = Agent(cfg, page, client, trace)
@@ -117,7 +124,7 @@ async def trial(chrome: Chrome, cfg: Config, task: Task, variant: str, seed: int
             await asyncio.sleep(0)
             await page.start_frames()
             await agent.slot.wait_newer(-1)
-            await replay(events, page)
+            await speak(page)
             speech_over.set()
             async with asyncio.timeout(TIMEOUT_S):
                 while not any(e["name"] in ("done", "status") for e in trace.events):

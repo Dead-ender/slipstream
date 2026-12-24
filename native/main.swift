@@ -18,6 +18,8 @@ final class App: NSObject, NSApplicationDelegate {
     private var pressedAt: UInt64?
     private var talking = false
     private var confirming = false
+    /// Started by the speech benchmark: no capture, keys or input, and no other permissions.
+    private let speechOnly = CommandLine.arguments.contains("--speech-only")
 
     init(bridge: Bridge) {
         self.bridge = bridge
@@ -29,6 +31,13 @@ final class App: NSObject, NSApplicationDelegate {
         bridge.onMessage = { [self] in receive($0) }
         bridge.onClose = { NSApp.terminate(nil) }
         bridge.start()
+        if speechOnly {
+            SFSpeechRecognizer.requestAuthorization { [self] status in
+                let allowed = status == .authorized
+                bridge.send("permissions", ["Speech Recognition": allowed, "On-device speech model": speech.onDevice])
+            }
+            return
+        }
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [self] _ in Task { await capture.restart() } }
@@ -65,6 +74,12 @@ final class App: NSObject, NSApplicationDelegate {
             confirming = state == "confirm"
             setActive(["listening", "working", "confirm"].contains(state))
             overlay.show(state: state, text: m["text"] as? String ?? "")
+        case "play":  // benchmark only
+            bridge.send("talk_start", ["t_ns": nowNs()])
+            speech.start(file: URL(fileURLWithPath: m["path"] as? String ?? ""))
+        case "release":
+            bridge.send("talk_end", ["t_ns": nowNs()])
+            speech.stop()
         case "input":
             var ack: [String: Any] = ["id": m["id"] ?? 0]
             do { try Input.perform(m) } catch let e as Input.Failure {

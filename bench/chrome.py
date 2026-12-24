@@ -97,6 +97,7 @@ class Page:
         self.on_message: Callable[[dict, bytes], None] = lambda message, payload: None
         self.log: list[tuple[int, str]] = []  # ground truth: (time, event)
         self._seq = 0
+        self.recording: list[tuple[int, bytes]] | None = None  # (time, JPEG), for the demo video
         self._loaded = asyncio.Event()
         self._tasks: set[asyncio.Task] = set()
 
@@ -126,7 +127,10 @@ class Page:
         elif method == "Page.screencastFrame":
             self._seq += 1
             meta = {"type": "frame", "seq": self._seq, "t_ns": now, "width": WIDTH, "height": HEIGHT, "scale": 1.0}
-            self.on_message(meta, base64.b64decode(params["data"]))
+            jpeg = base64.b64decode(params["data"])
+            if self.recording is not None:
+                self.recording.append((now, jpeg))
+            self.on_message(meta, jpeg)
             task = asyncio.create_task(self.call("Page.screencastFrameAck", sessionId=params["sessionId"]))
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
