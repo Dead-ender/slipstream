@@ -1,0 +1,154 @@
+import asyncio
+import json
+
+import httpx2
+import pytest
+
+from bench.report import percentile, summarize, table
+from bench.run import VARIANTS, order_of_runs
+from bench.tasks import TASKS, judge, timeline
+from slipstream.baseline import run_baseline
+from slipstream.http_model import HttpModelClient, make_openai
+from slipstream.metrics import Trace
+from slipstream.prompt import request_input, screen_input
+from slipstream.state import LatestSlot
+
+from .conftest import make_frame
+
+
+class FakeHttp:
+    """Answers POST /responses, streaming or not, from a list of scripted texts."""
+
+    def __init__(self, *texts):
+        self.texts, self.requests = list(texts), []
+
+    def __call__(self, request):
+        body = json.loads(request.content)
+        self.requests.append(body)
+        text = self.texts.pop(0)
+        response = {
+            "id": "r1", "object": "response", "created_at": 0, "model": body["model"], "status": "completed",
+            "output": [{"type": "message", "id": "m", "role": "assistant", "status": "completed",
+                        "content": [{"type": "output_text", "text": text, "annotations": []}]}],
+            "usage": {"input_tokens": 1000, "output_tokens": 20, "total_tokens": 1020,
+                      "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 0}},
+            "parallel_tool_calls": False, "tool_choice": "auto", "tools": [],
+        }
+        if not body.get("stream"):
+            return httpx2.Response(200, json=response)
+        events = [{"type": "response.output_text.delta", "delta": c, "item_id": "m", "output_index": 0,
+                   "content_index": 0, "sequence_number": i, "logprobs": []} for i, c in enumerate(text)]
+        events.append({"type": "response.completed", "response": response, "sequence_number": 999})
+        sse = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+        return httpx2.Response(200, text=sse, headers={"content-type": "text/event-stream"})
+
+
+class Driver:
+    def __init__(self):
+        self.sent = []
+
+    async def send(self, cmd, x, y):
+        self.sent.append(str(cmd))
+
+
+def rig(cfg, *texts):
+    http = FakeHttp(*texts)
+    sdk = make_openai(cfg, httpx2.AsyncClient(transport=httpx2.MockTransport(http)))
+    slot = LatestSlot()
+    slot.put(make_frame())
+    return http, HttpModelClient(cfg, sdk), slot
+
+
+async def test_baseline_uses_same_prompt_and_model(cfg):
+    http, client, slot = rig(cfg, 'click 5 5 "Save"\n', 'done "ok"\n')
+    await run_baseline(client, slot, "click save", Driver(), Trace(), batched=False)
+    first = http.requests[0]
+    assert first["model"] == cfg.model
+    assert first["input"] == screen_input(slot.get()) + request_input("click save", [])
+    assert first["reasoning"] == {"effort": "none"}
+    assert not first.get("stream")
+
+
+async def test_classic_baseline_runs_one_command_per_request(cfg):
+    http, client, slot = rig(cfg, 'click 5 5 "a"\nclick 6 6 "b"\ndone "x"\n', 'click 6 6 "b"\ndone "x"\n', 'done "x"\n')
+    driver = Driver()
+    await run_baseline(client, slot, "click a then b", driver, Trace(), batched=False)
+    assert driver.sent == ['click 5 5 "a"', 'click 6 6 "b"']
+    assert len(http.requests) == 3
+    assert 'click 5 5 "a"' in http.requests[1]["input"][-1]["content"][0]["text"]
+
+
+async def test_batched_baseline_runs_the_whole_response(cfg):
+    http, client, slot = rig(cfg, 'click 5 5 "a"\nclick 6 6 "b"\ndone "x"\n')
+    driver = Driver()
+    await run_baseline(client, slot, "click a then b", driver, Trace(), batched=True)
+    assert len(driver.sent) == 2 and len(http.requests) == 1
+
+
+async def test_http_client_streams_text_and_counts_usage(cfg):
+    _, client, _ = rig(cfg, 'done "ok"\n')
+    deltas = [d async for d in client.stream(make_frame(), "go", [], None)]
+    assert "".join(deltas) == 'done "ok"\n' and len(deltas) > 1
+    assert client.usage.output == 20
+
+
+def test_replay_word_timing_identical_across_variants():
+    task = TASKS["correction"]
+    assert timeline(task, seed=3) == timeline(task, seed=3)
+    events = timeline(task, seed=3)
+    times = [t for t, *_ in events]
+    assert times == sorted(times)
+    assert events[0][1] == "talk_start" and events[-1][1] == "final"
+    assert events[-1][2] == task.spoken
+
+
+def test_every_variant_sees_every_task_and_seed():
+    runs = order_of_runs(["click", "form"], ["full", "baseline"], n=3)
+    assert sorted(runs) == sorted((t, v, i) for t in ("click", "form") for v in ("full", "baseline") for i in range(3))
+    first_block = runs[:2]
+    assert {r[1] for r in first_block} == {"full", "baseline"}
+
+
+def test_variants_change_one_flag_each():
+    full = VARIANTS["full"]
+    assert full == {}
+    assert VARIANTS["no_warm"] == {"warm": False}
+
+
+@pytest.mark.parametrize("log,ok,wrong", [
+    (["Reply"], True, 0),
+    (["Archive", "Reply"], False, 1),
+    ([], False, 0),
+    (["Reply", "Reply"], False, 1),
+])
+def test_judge_counts_wrong_actions(log, ok, wrong):
+    assert judge(["Reply"], log) == (ok, wrong)
+
+
+ROWS = [
+    {"task": "click", "variant": "full", "model": "m", "ok": True, "wrong": 0, "first_action_ms": 100.0, "complete_ms": 110.0, "cost_usd": 0.001, "requests": 2, "guess": "hit"},
+    {"task": "click", "variant": "full", "model": "m", "ok": True, "wrong": 0, "first_action_ms": 300.0, "complete_ms": 310.0, "cost_usd": 0.001, "requests": 2, "guess": "miss"},
+    {"task": "click", "variant": "full", "model": "m", "ok": False, "wrong": 1, "first_action_ms": None, "complete_ms": None, "cost_usd": 0.002, "requests": 3, "guess": None},
+]
+
+
+def test_failed_runs_counted():
+    [s] = summarize(ROWS)
+    assert s["n"] == 3 and s["success"] == pytest.approx(2 / 3)
+    assert s["wrong"] == 1
+    assert s["no_action"] == 1
+
+
+def test_percentiles_known_values():
+    assert percentile([1, 2, 3, 4, 5], 50) == 3
+    assert percentile([0, 100], 95) == 95
+    assert percentile([], 50) is None
+
+
+def test_report_numbers_match_raw_file(tmp_path):
+    raw = tmp_path / "r.jsonl"
+    raw.write_text("".join(json.dumps(r) + "\n" for r in ROWS))
+    from bench.report import load
+
+    text = table(summarize(load([raw])))
+    assert "| click | full | 3 | 67% | 200 |" in text

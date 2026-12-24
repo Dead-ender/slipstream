@@ -26,7 +26,6 @@ from .model import BudgetExceeded, ModelClient, StreamInterrupted
 from .state import Frame, Intent, LatestSlot
 from .validate import visibly_different
 
-STABLE_S = 0.25  # a partial transcript unchanged this long is worth speculating on
 MIN_WORDS = 3
 REWARM_S = 0.5
 WARM_WAIT_S = 0.5  # longest to wait for a warm-up already under way
@@ -67,6 +66,20 @@ class _Generation:
 
 def _normalize(text: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", "", text.casefold()).split())
+
+
+async def settle(slot: LatestSlot[Frame]) -> None:
+    """Wait until the screen stops changing, but not forever: some never do."""
+    try:
+        async with asyncio.timeout(SETTLE_MAX_S):
+            while True:
+                frame = slot.get()
+                try:
+                    await asyncio.wait_for(slot.wait_newer(frame.seq if frame else -1), SETTLE_QUIET_S)
+                except TimeoutError:
+                    return
+    except TimeoutError:
+        pass
 
 
 class InferLoop:
@@ -182,7 +195,7 @@ class InferLoop:
             else:
                 return
             self._relook = False
-            await self._settle()
+            await settle(self._slot)
             generation = self._generate(released=True, fresh=True)
 
     async def _listen(self) -> _Generation | None:
@@ -196,7 +209,7 @@ class InferLoop:
                 and (guess is None or _normalize(guess.text) != _normalize(text))
             )
             try:
-                await asyncio.wait_for(self._intent.changed(version), STABLE_S if worth_it else None)
+                await asyncio.wait_for(self._intent.changed(version), self._cfg.guess_after_s if worth_it else None)
             except TimeoutError:
                 if guess:
                     guess.task.cancel()
@@ -303,18 +316,3 @@ class InferLoop:
             # Retrieved here because an unused warm-up may fail with nobody waiting.
             error = task.exception()
             self._trace.mark("warm_end", error=str(error) if error else None)
-
-    async def _settle(self) -> None:
-        """Wait until the screen stops changing, but not forever: some never do."""
-        try:
-            async with asyncio.timeout(SETTLE_MAX_S):
-                while True:
-                    frame = self._slot.get()
-                    try:
-                        await asyncio.wait_for(
-                            self._slot.wait_newer(frame.seq if frame else -1), SETTLE_QUIET_S
-                        )
-                    except TimeoutError:
-                        return
-        except TimeoutError:
-            pass

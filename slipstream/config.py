@@ -19,6 +19,7 @@ class Config:
     warm: bool = True
     speculate: bool = True
     stream_exec: bool = True
+    guess_after_s: float = 0.25  # how long partial speech must hold still before guessing
     # Safety, not speed: re-check the click target just before clicking.
     validate: bool = True
 

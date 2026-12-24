@@ -290,3 +290,11 @@ async def test_look_acts_at_once_without_waiting_for_the_response_to_end(cfg):
     async with FakeOpenAI(script, tokens_per_s=100) as fake, Rig(cfg, fake) as rig:
         await rig.say("go on")
         await rig.until(lambda: len(fake.generations) == 2, timeout=0.7)
+
+
+async def test_eager_guessing_does_not_wait_for_a_pause(cfg):
+    async with FakeOpenAI(click_what_was_asked) as fake, Rig(replace(cfg, guess_after_s=0.0), fake) as rig:
+        rig.loop.on_talk_start()
+        rig.intent.update("please click save", False)
+        await rig.until(lambda: fake.generations, timeout=0.2)
+        assert rig.ran == []

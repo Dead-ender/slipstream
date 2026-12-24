@@ -3,7 +3,14 @@ name = "slipstream"
 version = "0.1.0"
 description = "A concurrent, voice-driven computer-use agent for macOS"
 requires-python = ">=3.12"
-dependencies = ["websockets>=14", "openai>=3.8", "numpy>=2", "opencv-python-headless>=4.10", "python-dotenv>=1"]
+dependencies = [
+    "websockets>=14",
+    "openai>=3.8",
+    "numpy>=2",
+    "opencv-python-headless>=4.10",
+    "python-dotenv>=1",
+    "httpx2>=2.18.2",
+]
 
 [dependency-groups]
 dev = [

@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Inbox</title>
+<style>
+  body { margin: 0; font: 15px -apple-system, sans-serif; color: #222; background: #f4f5f7; }
+  #code { padding: 4px 16px; color: #999; font-size: 12px; background: #fff; }
+  nav { display: flex; gap: 4px; padding: 6px 12px; background: #fff; border-bottom: 1px solid #ddd; }
+  nav > div { position: relative; }
+  nav button { border: 0; background: none; padding: 6px 12px; font: inherit; }
+  .menu { display: none; position: absolute; top: 34px; left: 0; background: #fff; border: 1px solid #ccc;
+          border-radius: 6px; padding: 4px; box-shadow: 0 6px 20px #0002; z-index: 2; }
+  .menu.open { display: block; animation: drop .15s ease-out; }
+  .menu button { display: block; width: 160px; text-align: left; }
+  @keyframes drop { from { opacity: 0; transform: translateY(-8px); } }
+  main { display: flex; gap: 40px; padding: 20px; }
+  #actions { display: flex; flex-direction: column; gap: 8px; width: 220px; }
+  #actions button { height: 36px; border: 1px solid #ccc; border-radius: 6px; background: #fff; font: inherit; }
+  #banner { height: 80px; border-radius: 6px; background: #fff3cd; border: 1px solid #e6d58a; display: grid; place-items: center; }
+  form { width: 420px; } label { display: block; margin-bottom: 14px; }
+  input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 9px; font: inherit; border: 1px solid #bbb; border-radius: 6px; }
+  #spinner { width: 60px; height: 60px; background: #48f; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+<div id="code"></div>
+<nav></nav>
+<main><div id="actions"></div><form onsubmit="return false"></form></main>
+<script>
+  const params = new URLSearchParams(location.search);
+  document.getElementById("code").textContent = "Session " + params.get("code");
+  // Ground truth. `report` is a binding the benchmark installs.
+  const log = (what) => window.report(what);
+
+  let seed = Number(params.get("seed")) + 1;
+  const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+  random();
+  const shuffled = (list) => list.map((v) => [random(), v]).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+
+  const button = (text, onclick) => Object.assign(document.createElement("button"), { textContent: text, type: "button", onclick });
+
+  const actions = document.getElementById("actions");
+  const labels = ["Archive", "Reply", "Forward", "Label", "Snooze", "Print", "Mute", "Flag", "Move", "Refresh", "Settings", "Help"];
+  for (const l of shuffled(labels)) actions.append(button(l, () => log(l)));
+
+  const menus = { File: ["New", "Open", "Export", "Close"], Edit: ["Undo", "Copy", "Paste"], View: ["Zoom", "Sidebar"] };
+  for (const [name, items] of Object.entries(menus)) {
+    const holder = document.createElement("div");
+    const menu = Object.assign(document.createElement("div"), { className: "menu" });
+    for (const item of items) menu.append(button(item, () => { menu.classList.remove("open"); log(item); }));
+    holder.append(button(name, () => { menu.classList.toggle("open"); log(name); }), menu);
+    document.querySelector("nav").append(holder);
+  }
+
+  const wanted = { Name: "Priya Shah", City: "Pune", Company: "Acme Tools" };
+  let complete = false;
+  for (const field of shuffled(Object.keys(wanted))) {
+    const label = Object.assign(document.createElement("label"), { textContent: field });
+    label.append(Object.assign(document.createElement("input"), { name: field, autocomplete: "off" }));
+    document.querySelector("form").append(label);
+  }
+  document.addEventListener("input", () => {
+    const now = [...document.querySelectorAll("input")].every((i) => i.value.trim().toLowerCase() === wanted[i.name].toLowerCase());
+    if (now !== complete) log(now ? "form complete" : "form broken");
+    complete = now;
+  });
+
+  // The banner is two rows tall, so another button lands exactly where each one was.
+  window.shift = () => {
+    const banner = Object.assign(document.createElement("div"), { id: "banner", textContent: "3 new messages" });
+    actions.prepend(banner);
+  };
+  window.animate = () => document.querySelector("main").append(Object.assign(document.createElement("div"), { id: "spinner" }));
+</script>
