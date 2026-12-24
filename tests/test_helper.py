@@ -194,3 +194,46 @@ async def test_helper_exit_stops_agent(live):
     live.mac.writer.close()
     with pytest.raises(HelperGone):
         await asyncio.wait_for(live.task, 2)
+
+
+def shown(mac):
+    return [(m["state"], m["text"]) for m in mac.of("overlay")]
+
+
+async def test_esc_during_confirmation_leaves_it_stopped(live):
+    live.fake.script = lambda p: 'click 5 5 "Send"\ndone "Sent"\n'
+    live.mac.send(pack_frame(1))
+    await speak(live.mac, "click send")
+    await until(lambda: any(s == "confirm" for s, _ in shown(live.mac)))
+    live.mac.send(pack("esc"))
+    await until(lambda: shown(live.mac)[-1][1] == "Stopped")
+    await asyncio.sleep(0.05)
+    assert shown(live.mac)[-1] == ("idle", "Stopped")
+    assert live.mac.of("active")[-1]["on"] is False
+
+
+async def test_esc_while_talking_ignores_the_late_transcript(live):
+    live.mac.send(pack_frame(1))
+    live.mac.send(pack("talk_start"))
+    live.mac.send(pack("partial", text="click"))
+    live.mac.send(pack("esc"))
+    live.mac.send(pack("final", text="click save"))
+    await asyncio.sleep(0.1)
+    assert shown(live.mac)[-1] == ("idle", "Stopped")
+    assert live.mac.of("cancel_speech") and live.mac.of("input") == []
+
+
+async def test_losing_the_screen_cancels_the_request(live):
+    live.fake.ttft = 0.1
+    live.mac.send(pack_frame(1))
+    await speak(live.mac, "click save")
+    await until(lambda: live.fake.generations)
+    live.mac.send(pack("capture_lost", text="Screen capture stopped"))
+    await asyncio.sleep(0.25)
+    assert live.mac.of("input") == [] and live.agent.slot.get() is None
+    assert shown(live.mac)[-1][0] == "error"
+
+
+async def test_missing_permissions_are_named(live):
+    live.mac.send(pack("permissions", **{"Screen Recording": False, "Microphone": True}))
+    await until(lambda: any("Screen Recording" in t for s, t in shown(live.mac) if s == "error"))

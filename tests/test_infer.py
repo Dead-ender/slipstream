@@ -351,3 +351,38 @@ async def test_good_commands_before_a_bad_line_run_even_when_not_streaming(cfg):
         await rig.say("click a")
         await rig.until(lambda: [c.kind for c in rig.ran] == ["click", "done"])
         assert len(fake.generations) == 2
+
+
+async def test_changed_number_is_not_a_match(cfg):
+    async with FakeOpenAI(lambda p: f'type "{last_text(p).splitlines()[0].split()[-1]}"\ndone\n') as fake, Rig(cfg, fake) as rig:
+        await rig.say("set amount to 15", hold=0.1, final="set amount to 1.5")
+        await rig.until(lambda: any(c.kind == "type" for c in rig.ran))
+        assert [c.text for c in rig.ran if c.kind == "type"] == ["1.5"]
+
+
+async def test_dictated_text_needs_an_exact_match(cfg):
+    async with FakeOpenAI(lambda p: f'type "{last_text(p).splitlines()[0].split()[-1]}"\ndone\n') as fake, Rig(cfg, fake) as rig:
+        await rig.say("please type hello", hold=0.1, final="please type Hello!")
+        await rig.until(lambda: any(c.kind == "type" for c in rig.ran))
+        assert [c.text for c in rig.ran if c.kind == "type"] == ["Hello!"]
+
+
+async def test_no_screen_is_reported_instead_of_hanging(cfg, fake, monkeypatch):
+    monkeypatch.setattr("slipstream.infer.FIRST_FRAME_S", 0.05)
+    async with Rig(cfg, fake) as rig:
+        rig.slot.clear()
+        await rig.say("click save")
+        await rig.until(lambda: rig.statuses)
+        assert "screen" in rig.statuses[0].lower() and fake.generations == []
+
+
+async def test_busy_only_while_a_request_is_alive(rig):
+    seen = []
+    rig.loop.on_busy = seen.append
+    await rig.say("click save")
+    assert rig.loop.busy
+    await rig.until(lambda: not rig.loop.busy)
+    await rig.say("click save")
+    rig.loop.stop()
+    assert not rig.loop.busy
+    assert seen == [True, False, True, False]

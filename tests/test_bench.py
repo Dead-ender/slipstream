@@ -210,3 +210,13 @@ def test_page_works_without_the_benchmark():
     from bench.chrome import TESTBED
 
     assert "window.report ?" in TESTBED.read_text()
+
+
+async def test_baseline_gets_the_same_second_chances(cfg):
+    http, client, slot = rig(cfg, 'click 5 5 "a"\nexplode\n', 'done "x"\n')
+    driver = Driver()
+    await run_baseline(client, slot, "click a", driver, Trace(), batched=True)
+    assert len(driver.sent) == 1  # commands before a bad line still count
+    http, client, slot = rig(cfg, "explode\n", 'done "x"\n')
+    await run_baseline(client, slot, "click a", Driver(), Trace(), batched=True)
+    assert len(http.requests) == 2

@@ -70,6 +70,9 @@ class LatestSlot[T: HasSeq]:
         self._read = True
         return self._value
 
+    def clear(self) -> None:
+        self._value, self._read = None, True
+
     async def wait_newer(self, seq: int) -> T:
         while self._value is None or self._value.seq <= seq:
             await self._signal.wait()

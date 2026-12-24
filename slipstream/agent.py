@@ -28,6 +28,7 @@ class Agent:
             on_executed=self._executed,
             cancel=self._declined,
         )
+        self.infer.on_busy = lambda busy: helper.post("active", on=busy)
         self.infer.on_status = lambda message: self._show("error", message)
         self.execute.on_done = self._done
         self.execute.on_denied = lambda message: self._show("error", message)
@@ -70,6 +71,8 @@ class Agent:
                 self._latency = ""
                 self.infer.on_talk_start()
                 self._show("listening", "Listening")
+            case "partial" | "final" if not self.infer.busy:
+                pass  # recognized before Esc, delivered after it
             case "partial":
                 self.intent.update(m["text"], False)
                 self._show("listening", m["text"])
@@ -82,12 +85,24 @@ class Agent:
                 if self._confirming and not self._confirming.done():
                     self._confirming.set_result(True)
             case "esc":
-                self.infer.stop()
-                self.execute.stop()
+                self._stop()
                 self._show("idle", "Stopped")
+            case "capture_lost":
+                self._stop()
+                self.slot.clear()  # never act on a picture that no longer updates
+                self._show("error", m["text"])
+            case "permissions":
+                missing = [k for k, v in m.items() if v is False]
+                if missing:
+                    self._show("error", "Missing permission: " + ", ".join(missing))
             case "error":
                 self._trace.mark("helper_error", message=m["text"])
                 self._show("error", m["text"])
+
+    def _stop(self) -> None:
+        self.infer.stop()
+        self.execute.stop()
+        self._helper.post("cancel_speech")
 
     # To the user
 
@@ -98,13 +113,15 @@ class Agent:
         what = f"click “{cmd.label}”" if cmd.kind == "click" else str(cmd)
         self._show("confirm", f"Tap Control+Option+S to {what}, or Esc to stop")
         self._confirming = asyncio.get_running_loop().create_future()
+        version = self.intent.version
         try:
             async with asyncio.timeout(CONFIRM_TIMEOUT_S):
                 return await self._confirming
         except TimeoutError:
             return False
         finally:
-            self._show("working", self.intent.text)
+            if version == self.intent.version:
+                self._show("working", self.intent.text)
 
     def _declined(self) -> None:
         self.infer.stop()

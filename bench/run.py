@@ -122,10 +122,17 @@ async def trial(chrome: Chrome, cfg: Config, task: Task, variant: str, seed: int
             agent = Agent(cfg, page, client, trace)
             background.append(asyncio.create_task(agent.run()))
             await asyncio.sleep(0)
+            deliver = page.on_message
+
+            def receive(m: dict, payload: bytes) -> None:
+                if m["type"] == "talk_end":
+                    speech_over.set()
+                deliver(m, payload)
+
+            page.on_message = receive
             await page.start_frames()
             await agent.slot.wait_newer(-1)
             await speak(page)
-            speech_over.set()
             async with asyncio.timeout(TIMEOUT_S):
                 while not any(e["name"] in ("done", "status") for e in trace.events):
                     if background[-1].done():

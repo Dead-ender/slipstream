@@ -11,6 +11,8 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     private let queue = DispatchQueue(label: "capture")
     private let context = CIContext(options: [.cacheIntermediates: false])
     private var stream: SCStream?
+    private var starting = false
+    private var startAgain = false
     private var newest: (buffer: CVPixelBuffer, time: UInt64)?
     private var credits = 0
     private var seq = 0
@@ -18,7 +20,21 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
 
     init(bridge: Bridge) { self.bridge = bridge }
 
-    func start() async {
+    /// One start at a time: display changes arrive in bursts, and two streams would leak one.
+    @MainActor func restart() async {
+        startAgain = true
+        guard !starting else { return }
+        starting = true
+        while startAgain {
+            startAgain = false
+            try? await stream?.stopCapture()
+            stream = nil
+            await start()
+        }
+        starting = false
+    }
+
+    @MainActor private func start() async {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) else {
@@ -40,14 +56,8 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
             try await stream.startCapture()
             self.stream = stream
         } catch {
-            bridge.send("error", ["text": "Screen capture failed: \(error.localizedDescription)"])
+            bridge.send("capture_lost", ["text": "Screen capture failed: \(error.localizedDescription)"])
         }
-    }
-
-    func restart() async {
-        try? await stream?.stopCapture()
-        stream = nil
-        await start()
     }
 
     func addCredit() {
@@ -70,7 +80,11 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        bridge.send("error", ["text": "Screen capture stopped: \(error.localizedDescription)"])
+        bridge.send("capture_lost", ["text": "Screen capture stopped: \(error.localizedDescription)"])
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            await restart()
+        }
     }
 
     private func sendIfPossible() {

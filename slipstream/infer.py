@@ -33,6 +33,11 @@ SETTLE_QUIET_S = 0.12
 SETTLE_MAX_S = 0.6
 MAX_LOOKS = 12
 MAX_FAILURES = 2
+FIRST_FRAME_S = 2.0
+
+
+class NoScreen(Exception):
+    pass
 
 
 @dataclass(frozen=True)
@@ -66,7 +71,16 @@ class _Generation:
 
 
 def _normalize(text: str) -> str:
-    return " ".join(re.sub(r"[^\w\s]", "", text.casefold()).split())
+    """Ignores case, spacing and sentence punctuation, but not the dot in 1.5 or a minus sign."""
+    return " ".join(re.sub(r"[.,?!;:]+(?=\s|$)", "", text.casefold()).split())
+
+
+def _same_request(guess: _Generation, final: str) -> bool:
+    if guess.text.strip() == final.strip():
+        return True
+    # Punctuation and capitals matter in dictated text, so the plan must be known not to type any.
+    types_text = not guess.task.done() or any(c.kind == "type" for c in guess.held)
+    return _normalize(guess.text) == _normalize(final) and not types_text
 
 
 async def settle(slot: LatestSlot[Frame]) -> None:
@@ -103,6 +117,8 @@ class InferLoop:
         self._relook = False
         self._history: list[str] = []
         self.on_status: Callable[[str], None] = lambda message: None
+        self.on_busy: Callable[[bool], None] = lambda busy: None
+        self.busy = False  # from the talk key going down until the request ends
 
     # Called by the listen and execute loops
 
@@ -110,6 +126,7 @@ class InferLoop:
         self._trace.mark("talk_start")
         self.stop()
         self._start.set()
+        self._set_busy(True)
 
     def on_talk_end(self) -> None:
         self._trace.mark("talk_end")
@@ -131,6 +148,12 @@ class InferLoop:
         if self._session:
             self._session.cancel()
         self._intent.update("", False)  # outdates everything already queued
+        self._set_busy(False)
+
+    def _set_busy(self, busy: bool) -> None:
+        if busy != self.busy:
+            self.busy = busy
+            self.on_busy(busy)
 
     # The loop
 
@@ -141,6 +164,8 @@ class InferLoop:
                 self._start.clear()
                 self._session = asyncio.create_task(self._run_session())
                 await asyncio.wait({self._session})
+                if not self._start.is_set():  # unless new speech has already taken over
+                    self._set_busy(False)
                 if not self._session.cancelled():
                     self._session.result()  # a bug must not disappear silently
         finally:
@@ -188,6 +213,9 @@ class InferLoop:
                 failures += 1
                 if isinstance(generation.error, BudgetExceeded):
                     raise generation.error
+                if isinstance(generation.error, NoScreen):
+                    self._report("Cannot see the screen. Check the Screen Recording permission.")
+                    return
                 if failures == MAX_FAILURES:
                     self._report(f"model request failed: {generation.error}")
                     return
@@ -224,7 +252,7 @@ class InferLoop:
     def _settle_guess(self, guess: _Generation | None) -> _Generation:
         """Adopt the speculative response if the final words match, else start over."""
         if guess:
-            hit = _normalize(guess.text) == _normalize(self._intent.text) and not guess.error
+            hit = _same_request(guess, self._intent.text) and not guess.error
             self._trace.mark("speculation_hit" if hit else "speculation_miss")
             if hit:
                 guess.version, guess.released = self._intent.version, True
@@ -279,7 +307,9 @@ class InferLoop:
                 self._add(g, cmd)
             self._trace.mark("answer", text=answer)
             self._trace.mark("infer_end", cost_usd=self._client.usage.cost_usd)
-        except (StreamInterrupted, ParseError, BudgetExceeded, OSError, WebSocketException) as e:
+        except (
+            StreamInterrupted, ParseError, BudgetExceeded, NoScreen, OSError, WebSocketException
+        ) as e:  # fmt: skip
             self._trace.mark("infer_error", error=type(e).__name__, message=str(e))
             if isinstance(e, ParseError):  # the lines before the bad one were fine
                 for cmd in buffered:
@@ -302,7 +332,11 @@ class InferLoop:
 
     async def _context(self, fresh: bool) -> tuple[Frame, str | None]:
         """The frame to reason about, and the response that already processed it, if any."""
-        now = self._slot.get() or await self._slot.wait_newer(-1)
+        try:
+            async with asyncio.timeout(FIRST_FRAME_S):
+                now = self._slot.get() or await self._slot.wait_newer(-1)
+        except TimeoutError:
+            raise NoScreen from None
         warm = self._warmed
         if fresh or warm is None or visibly_different(warm.frame, now):
             return now, None

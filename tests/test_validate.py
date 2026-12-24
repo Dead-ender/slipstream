@@ -92,3 +92,33 @@ def test_under_10ms():
         check_target(a, b, 400, 300)
         times.append(time.perf_counter() - t)
     assert statistics.median(times) < 0.010
+
+
+def rows(*subjects, top=100):
+    """A list with the same Archive button on every row."""
+    img = np.full((H, W), 250, np.uint8)
+    for i, subject in enumerate(subjects):
+        y = top + i * 60
+        cv2.putText(img, subject, (300, y + 7), cv2.FONT_HERSHEY_SIMPLEX, 0.7, 40, 2)
+        cv2.rectangle(img, (640, y - 18), (760, y + 18), 90, -1)
+        cv2.putText(img, "Archive", (655, y + 7), cv2.FONT_HERSHEY_SIMPLEX, 0.7, 255, 2)
+    return make_frame(next(seqs), img)
+
+
+def test_identical_button_now_on_another_row_is_followed_not_approved():
+    before = rows("Invoice March", "Team lunch", "Holiday plan")
+    after = rows("URGENT renewal", "Invoice March", "Team lunch", "Holiday plan")
+    v = check_target(before, after, 700, 100)
+    assert v.status == "moved" and abs(v.y - 160) <= 2 and abs(v.x - 700) <= 2
+
+
+def test_identical_button_whose_row_is_gone_is_lost():
+    v = check_target(rows("Invoice March", "Team lunch"), rows("Team lunch"), 700, 100)
+    assert v.status == "lost"
+
+
+def test_similar_words_swapping_places_are_told_apart():
+    before = screen((400, 300, "Mute"), (400, 344, "Move"))
+    after = screen((400, 300, "Move"), (400, 344, "Mute"))
+    v = check_target(before, after, 400, 300)
+    assert v.status == "lost" or (v.status == "moved" and abs(v.y - 344) <= 2)

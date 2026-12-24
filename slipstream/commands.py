@@ -118,6 +118,22 @@ def parse_line(line: str) -> Command:
             return Command(kind, text=_string(a[0]))
 
 
+def _split_lines(text: str) -> list[str]:
+    """Split at newlines, except inside a quoted string, where they are part of the text."""
+    lines, start, quoted, escaped = [], 0, False, False
+    for i, c in enumerate(text):
+        if escaped:
+            escaped = False
+        elif quoted and c == "\\":
+            escaped = True
+        elif c == '"':
+            quoted = not quoted
+        elif c == "\n" and not quoted:
+            lines.append(text[start:i])
+            start = i + 1
+    return [*lines, text[start:]]
+
+
 class LineParser:
     def __init__(self) -> None:
         self._buffer = ""
@@ -131,7 +147,7 @@ class LineParser:
         """
         if self._error:
             raise self._error
-        *lines, self._buffer = (self._buffer + delta).split("\n")
+        *lines, self._buffer = _split_lines(self._buffer + delta)
         commands: list[Command] = []
         for line in map(str.strip, lines):
             if not line or line.startswith("```"):
@@ -150,31 +166,64 @@ class LineParser:
         if self._error:
             raise self._error
         rest, self._buffer = self._buffer.strip(), ""
+        if "\n" in rest:  # a string that was never closed swallowed the lines after it
+            raise ParseError(f"unclosed string: {rest[:40]!r}")
         try:
             return self.feed(rest + "\n")
         except ParseError:
             return []
 
 
-_RISKY = re.compile(
-    r"\b(send|delete|remove|erase|trash|buy|pay|purchase|order|checkout|submit|post|publish"
-    r"|transfer|confirm|sign out|log out|uninstall)\b",
-    re.IGNORECASE,
-)
-_COMMIT_KEYS = {"return", "enter", "space"}
-_DESTRUCTIVE_KEYS = {"cmd+delete", "cmd+backspace", "cmd+shift+delete", "cmd+q"}
+def _words(*words: str) -> re.Pattern:
+    return re.compile(rf"\b({'|'.join(words)})\b", re.IGNORECASE)
+
+
+_COMMITTING = (
+    "send", "delete", "remove", "erase", "trash", "discard", "buy", "pay", "purchase", "order", "checkout",
+    "submit", "post", "publish", "transfer", "confirm", "sign out", "log out", "uninstall",
+)  # fmt: skip
+_RISKY_LABEL = _words(*_COMMITTING)
+_RISKY_REQUEST = _words(
+    *_COMMITTING, "tell", "reply", "respond", "answer", "say", "message", "email", "text", "dm", "share",
+    "forward", "comment", "invite", "book", "reserve",
+)  # fmt: skip
+_LOOKING_REQUEST = _words(
+    "search", "google", "find", "look up", "look for", "open", "go to", "navigate", "visit", "show", "press",
+    "new line",
+)  # fmt: skip
+# Parts of a window that only lead somewhere or take focus.
+_NAVIGATION = _words(
+    "menu", "tab", "field", "box", "input", "search", "inbox", "compose", "new", "file", "edit", "view",
+    "back", "close", "cancel",
+)  # fmt: skip
+_KEY_NAMES = {
+    "command": "cmd", "control": "ctrl", "option": "alt", "opt": "alt", "backspace": "delete",
+    "forwarddelete": "delete", "enter": "return",
+}  # fmt: skip
 
 
 def is_risky(cmd: Command, intent_text: str) -> bool:
-    """True when a command could send, delete or buy, so the user must confirm it."""
-    risky_request = bool(_RISKY.search(intent_text))
+    """True when a command could send, delete or buy, so the user must confirm it.
+
+    Pressing Return and clicking something unrecognized count as risky unless the request
+    makes them clearly harmless: an extra tap is cheaper than a message sent by mistake.
+    """
+    risky_request = bool(_RISKY_REQUEST.search(intent_text))
+    may_press_return = bool(_LOOKING_REQUEST.search(intent_text)) and not risky_request
     match cmd.kind:
         case "click":
-            return bool(_RISKY.search(cmd.label)) or (risky_request and not cmd.label)
+            if _RISKY_LABEL.search(cmd.label):
+                return True
+            asked_for = cmd.label.strip() and cmd.label.casefold() in intent_text.casefold()
+            return risky_request and not asked_for and not _NAVIGATION.search(cmd.label)
         case "key":
-            commits = cmd.text.split("+")[-1] in _COMMIT_KEYS
-            return cmd.text in _DESTRUCTIVE_KEYS or (risky_request and commits)
+            *modifiers, key = (_KEY_NAMES.get(k, k) for k in cmd.text.split("+"))
+            if key == "delete":
+                return "cmd" in modifiers or risky_request
+            if key == "return":
+                return not may_press_return
+            return (key == "space" and risky_request) or (key == "q" and "cmd" in modifiers)
         case "type":
-            return risky_request and "\n" in cmd.text
+            return ("\n" in cmd.text or "\r" in cmd.text) and not may_press_return
         case _:
             return False

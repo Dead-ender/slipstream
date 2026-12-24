@@ -54,7 +54,7 @@ class _Session:
         self.alive = True
         self.used = False
         self.last_sent = time.monotonic()
-        self.answers: dict[int, asyncio.Future[str]] = {}
+        self.answers: dict[int, asyncio.Future[str | None]] = {}  # None: no call was made
         self._reader = asyncio.create_task(self._read())
 
     async def send(self, parts: list[dict], ask: bool) -> None:
@@ -100,7 +100,7 @@ class _Session:
     def _nothing_to_do(self) -> None:
         for answer in self.answers.values():
             if not answer.done():
-                answer.set_result("done")
+                answer.set_result(None)
 
     async def close(self) -> None:
         self.alive = False
@@ -200,6 +200,10 @@ class GeminiLiveClient:
             raise StreamInterrupted("no answer in time") from e
         finally:
             session.answers.pop(number, None)
+        if commands is None:
+            if not history:
+                raise StreamInterrupted("the model did not answer")
+            commands = "done"  # after earlier steps, silence means nothing is left
         yield commands.rstrip("\n") + "\n"
 
     async def complete(self, frame: Frame, text: str, history: list[str]) -> str:

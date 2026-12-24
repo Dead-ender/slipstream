@@ -150,7 +150,13 @@ async def test_calls_are_not_acknowledged(client, fake):
 
 async def test_a_turn_without_a_call_means_nothing_left_to_do(client, fake):
     fake.shrug = True
-    assert await collect(client.stream(make_frame(), "go", [], None)) == "done\n"
+    assert await collect(client.stream(make_frame(), "go", ['click 1 1 "a"'], None)) == "done\n"
+
+
+async def test_silence_on_the_first_step_is_not_success(client, fake):
+    fake.shrug = True
+    with pytest.raises(StreamInterrupted, match="did not answer"):
+        await collect(client.stream(make_frame(), "go", [], None))
 
 
 async def test_images_are_sent_at_medium_resolution(client, fake):

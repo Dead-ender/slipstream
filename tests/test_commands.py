@@ -4,7 +4,9 @@ from slipstream.commands import Command, LineParser, ParseError, is_risky
 
 
 def one(line):
-    [cmd] = LineParser().feed(line + "\n")
+    parser = LineParser()
+    commands = parser.feed(line + "\n")
+    [cmd] = commands + parser.close() if not commands else commands
     return cmd
 
 
@@ -37,7 +39,7 @@ def test_each_verb(line, expected):
     assert str(expected) == line
 
 
-@pytest.mark.parametrize("line", ["explode 1 2", "click ten 20", "click 10", 'type "open', "key"])
+@pytest.mark.parametrize("line", ["explode 1 2", "click ten 20", "click 10", "key"])
 def test_malformed_line_raises_parse_error(line):
     with pytest.raises(ParseError):
         one(line)
@@ -95,3 +97,47 @@ def test_commands_before_a_malformed_line_are_not_lost():
 @pytest.mark.parametrize("line", ['done "Saved it"', "done Saved it"])
 def test_done_summary_needs_no_quotes(line):
     assert one(line) == Command("done", text="Saved it")
+
+
+@pytest.mark.parametrize("cmd,request_text", [
+    (Command("key", text="delete"), "delete this email"),
+    (Command("key", text="backspace"), "delete this email"),
+    (Command("key", text="command+delete"), "tidy up"),
+    (Command("click", x=1, y=1, label="paper plane icon"), "send the message"),
+    (Command("click", x=1, y=1, label="OK"), "delete the file"),
+    (Command("key", text="return"), "tell John I am late"),
+    (Command("key", text="cmd+enter"), "answer that I agree"),
+    (Command("type", text="hi\r"), "say hi to Sam"),
+    (Command("key", text="return"), "search for John and tell him I am late"),
+])
+def test_ordinary_ways_to_send_or_delete_need_confirmation(cmd, request_text):
+    assert is_risky(cmd, request_text)
+
+
+@pytest.mark.parametrize("cmd,request_text", [
+    (Command("key", text="return"), "google the weather"),
+    (Command("key", text="return"), "go to example dot com"),
+    (Command("key", text="delete"), "fix the typo"),
+    (Command("click", x=1, y=1, label="Reply"), "no wait click Reply instead"),
+    (Command("click", x=1, y=1, label="report.pdf"), "delete report.pdf"),
+    (Command("click", x=1, y=1, label="Message field"), "tell John I am late"),
+    (Command("type", text="I am late"), "tell John I am late"),
+])
+def test_harmless_steps_do_not_nag(cmd, request_text):
+    assert not is_risky(cmd, request_text)
+
+
+def test_real_newline_inside_a_string_is_text():
+    p = LineParser()
+    assert p.feed('type "a\nb"\nkey tab\n') == [Command("type", text="a\nb"), Command("key", text="tab")]
+
+
+def test_escaped_quote_does_not_end_the_string():
+    assert LineParser().feed('type "a \\" b\nc"\n') == [Command("type", text='a " b\nc')]
+
+
+def test_never_closed_string_is_an_error_not_silence():
+    p = LineParser()
+    assert p.feed('type "half\nkey return\n') == []
+    with pytest.raises(ParseError):
+        p.close()

@@ -15,6 +15,7 @@ final class App: NSObject, NSApplicationDelegate {
     private let talkKey = HotKey(code: kVK_ANSI_S, modifiers: controlKey | optionKey)
     private let stopKey = HotKey(code: kVK_Escape, modifiers: 0)  // enabled only while working
     private var active = false
+    private var postingEscape = false
     private var pressedAt: UInt64?
     private var talking = false
     private var confirming = false
@@ -44,7 +45,7 @@ final class App: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             await requestPermissions()
             setUpKeys()
-            if CGPreflightScreenCaptureAccess() { await capture.start() }
+            if CGPreflightScreenCaptureAccess() { await capture.restart() }
         }
     }
 
@@ -72,26 +73,36 @@ final class App: NSObject, NSApplicationDelegate {
         case "overlay":
             let state = m["state"] as? String ?? ""
             confirming = state == "confirm"
-            setActive(["listening", "working", "confirm"].contains(state))
             overlay.show(state: state, text: m["text"] as? String ?? "")
+        case "active":  // a request is running, so Esc belongs to us
+            active = m["on"] as? Bool ?? false
+            if !postingEscape { stopKey.enable(active) }
+        case "cancel_speech":
+            speech.cancel()
         case "play":  // benchmark only
             bridge.send("talk_start", ["t_ns": nowNs()])
             speech.start(file: URL(fileURLWithPath: m["path"] as? String ?? ""))
         case "release":
             bridge.send("talk_end", ["t_ns": nowNs()])
             speech.stop()
+        case "input" where m["kind"] as? String == "open":  // may take a while, so not on this thread
+            DispatchQueue.global().async { [self] in perform(m) }
         case "input":
-            var ack: [String: Any] = ["id": m["id"] ?? 0]
-            do { try Input.perform(m) } catch let e as Input.Failure {
-                ack["error"] = e.reason
-                ack["denied"] = e.denied
-            } catch {
-                ack["error"] = error.localizedDescription
-            }
-            bridge.send("ack", ack)
+            perform(m)
         default:
             break
         }
+    }
+
+    private func perform(_ m: [String: Any]) {
+        var ack: [String: Any] = ["id": m["id"] ?? 0]
+        do { try Input.perform(m) } catch let e as Input.Failure {
+            ack["error"] = e.reason
+            ack["denied"] = e.denied
+        } catch {
+            ack["error"] = error.localizedDescription
+        }
+        bridge.send("ack", ack)
     }
 
     private func setUpKeys() {
@@ -100,15 +111,14 @@ final class App: NSObject, NSApplicationDelegate {
         stopKey.onPress = { [self] in bridge.send("esc") }
         if !talkKey.enable(true) { bridge.send("error", ["text": "Control+Option+S is used by another app"]) }
         Input.aroundEscape = { [self] post in
+            postingEscape = true
             stopKey.enable(false)
             post()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [self] in stopKey.enable(active) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [self] in
+                postingEscape = false
+                stopKey.enable(active)
+            }
         }
-    }
-
-    private func setActive(_ on: Bool) {
-        active = on
-        stopKey.enable(on)
     }
 
     private func talkKeyDown() {

@@ -13,6 +13,10 @@ final class Speech {
     private var text = ""
     private var session = 0
     private var open = false
+    private var stopping = false
+    private var finished = ""  // text from recognition tasks that ended while the key was held
+    private var restarts = 0
+    private let lock = NSLock()  // guards `request`, which audio threads append to
     private var usingMicrophone = true
 
     init(bridge: Bridge) { self.bridge = bridge }
@@ -27,32 +31,48 @@ final class Speech {
         session += 1
         let id = session
         open = true
-        text = ""
+        (text, finished, stopping, restarts) = ("", "", false, 0)
+        recognize(id)
+        if let file { feed(file) } else { listen() }
+    }
+
+    /// The recognizer may end a task by itself, after a pause for example. While the key is
+    /// held that must not end the request, so recognition starts again and the text adds up.
+    private func recognize(_ id: Int) {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.requiresOnDeviceRecognition = true
-        self.request = request
-        if let file { feed(file, to: request) } else { listen(for: request) }
+        lock.withLock { self.request = request }
         task = recognizer?.recognitionTask(with: request) { result, error in
             DispatchQueue.main.async { [self] in
                 guard id == session, open else { return }
                 if let result {
                     let heard = result.bestTranscription.formattedString
-                    if !heard.isEmpty { text = heard }
-                    if result.isFinal { finish() } else { bridge.send("partial", ["text": text]) }
-                } else if error != nil {  // silence is reported as an error
+                    if !heard.isEmpty { text = finished.isEmpty ? heard : finished + " " + heard }
+                    if !result.isFinal { bridge.send("partial", ["text": text]) }
+                }
+                guard error != nil || result?.isFinal == true else { return }  // silence is reported as an error
+                if stopping || restarts == 20 {
                     finish()
+                } else {
+                    restarts += 1
+                    finished = text
+                    recognize(id)
                 }
             }
         }
     }
 
-    private func listen(for request: SFSpeechAudioBufferRecognitionRequest) {
+    private func append(_ buffer: AVAudioPCMBuffer) {
+        lock.withLock { request?.append(buffer) }
+    }
+
+    private func listen() {
         usingMicrophone = true
         let input = engine.inputNode
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
-            request.append(buffer)
+        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [self] buffer, _ in
+            append(buffer)
         }
         do {
             try engine.start()
@@ -62,9 +82,9 @@ final class Speech {
     }
 
     /// For the benchmark. Reports `audio_end` when the last sound has been played in.
-    private func feed(_ url: URL, to request: SFSpeechAudioBufferRecognitionRequest) {
+    private func feed(_ url: URL) {
         usingMicrophone = false
-        Thread.detachNewThread { [bridge] in
+        Thread.detachNewThread { [self] in
             guard let file = try? AVAudioFile(forReading: url) else {
                 bridge.send("error", ["text": "Cannot read \(url.lastPathComponent)"])
                 return
@@ -78,18 +98,30 @@ final class Speech {
             {
                 due += Double(buffer.frameLength) / format.sampleRate
                 Thread.sleep(until: due)
-                request.append(buffer)
+                append(buffer)
             }
             bridge.send("audio_end", ["t_ns": nowNs()])
         }
     }
 
+    /// Ends the session without reporting anything.
+    func cancel() {
+        open = false
+        task?.cancel()
+        task = nil
+        stopMicrophone()
+    }
+
+    private func stopMicrophone() {
+        guard usingMicrophone else { return }
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+    }
+
     func stop() {
-        if usingMicrophone {
-            engine.stop()
-            engine.inputNode.removeTap(onBus: 0)
-        }
-        request?.endAudio()
+        stopping = true
+        stopMicrophone()
+        lock.withLock { request?.endAudio() }
         let id = session
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.finalTimeout) { [self] in
             if id == session { finish() }
