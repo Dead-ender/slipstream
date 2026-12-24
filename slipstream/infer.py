@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 from websockets.exceptions import WebSocketException
 
-from .commands import Command, LineParser, ParseError
+from .commands import Command, LineParser, ParseError, to_normalized, to_pixels
 from .config import Config
 from .metrics import Trace
 from .model import BudgetExceeded, ModelClient, StreamInterrupted
@@ -114,6 +114,9 @@ class InferLoop:
         self._trace.mark("talk_end")
 
     def on_executed(self, cmd: Command) -> None:
+        frame = self._slot.get()
+        if self._cfg.normalized and frame:
+            cmd = to_normalized(cmd, frame.width, frame.height)
         self._history.append(str(cmd))
 
     def request_look(self) -> None:
@@ -165,6 +168,7 @@ class InferLoop:
         return task
 
     async def _utterance(self) -> None:
+        self._spawn(self._wake())
         warming = self._spawn(self._keep_warm()) if self._cfg.warm else None
         guess = await self._listen()
         if warming:
@@ -245,6 +249,8 @@ class InferLoop:
             for cmd in commands:
                 if g.look:
                     return
+                if self._cfg.normalized:
+                    cmd = to_pixels(cmd, g.frame.width, g.frame.height)
                 if cmd.kind == "look":
                     g.look = True
                 elif self._cfg.stream_exec:
@@ -298,6 +304,12 @@ class InferLoop:
                 return warm.frame, await asyncio.shield(warm.response_id)
         except (TimeoutError, StreamInterrupted, OSError, WebSocketException):
             return now, None
+
+    async def _wake(self) -> None:
+        try:
+            await self._client.wake()
+        except (StreamInterrupted, OSError, WebSocketException) as e:
+            self._trace.mark("wake_failed", message=str(e))  # the request itself will report it
 
     async def _keep_warm(self) -> None:
         seq = -1

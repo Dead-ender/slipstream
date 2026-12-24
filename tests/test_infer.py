@@ -292,9 +292,39 @@ async def test_look_acts_at_once_without_waiting_for_the_response_to_end(cfg):
         await rig.until(lambda: len(fake.generations) == 2, timeout=0.7)
 
 
-async def test_eager_guessing_does_not_wait_for_a_pause(cfg):
-    async with FakeOpenAI(click_what_was_asked) as fake, Rig(replace(cfg, guess_after_s=0.0), fake) as rig:
+async def test_guessing_starts_as_soon_as_a_word_arrives(cfg):
+    async with FakeOpenAI(click_what_was_asked) as fake, Rig(cfg, fake) as rig:
         rig.loop.on_talk_start()
         rig.intent.update("please click save", False)
         await rig.until(lambda: fake.generations, timeout=0.2)
         assert rig.ran == []
+
+
+async def test_normalized_coordinates_become_pixels_and_go_back_in_history(cfg):
+    script = lambda p: 'done "ok"\n' if "Already done" in last_text(p) else 'click 500 250 "menu"\nlook\n'
+    gemini = replace(cfg, normalized=True)
+    async with FakeOpenAI(script) as fake, Rig(gemini, fake) as rig:
+        await rig.say("open menu")
+        await rig.until(lambda: len(rig.ran) == 2)
+        assert (rig.ran[0].x, rig.ran[0].y) == (32, 10)  # the frame is 64x40
+        assert 'click 500 250 "menu"' in last_text(fake.generations[1])
+
+
+async def test_talk_start_wakes_the_connection(rig):
+    woken = []
+
+    async def wake():
+        woken.append(1)
+
+    rig.client.wake = wake
+    rig.loop.on_talk_start()
+    await rig.until(lambda: woken)
+
+
+async def test_guessing_can_wait_for_a_pause(cfg):
+    async with FakeOpenAI(click_what_was_asked) as fake, Rig(replace(cfg, guess_after_s=0.2), fake) as rig:
+        rig.loop.on_talk_start()
+        rig.intent.update("please click save", False)
+        await asyncio.sleep(0.1)
+        assert fake.generations == []
+        await rig.until(lambda: fake.generations)

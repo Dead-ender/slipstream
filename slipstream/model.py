@@ -163,6 +163,10 @@ class ModelClient:
             self._conn = _Connection(ws, self.usage)
             return self._conn
 
+    async def wake(self) -> None:
+        """The user is about to ask something: make sure the connection is open."""
+        await self.connect()
+
     async def close(self) -> None:
         if self._conn:
             await self._conn.close()

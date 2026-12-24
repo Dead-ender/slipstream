@@ -6,7 +6,10 @@ rest of the response is still being generated.
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+
+
+POINTED = {"click", "move", "scroll"}
 
 
 class ParseError(ValueError):
@@ -41,6 +44,30 @@ class Command:
                 return "look"
             case _:
                 return f"{self.kind} {quote(self.text)}"
+
+
+def to_pixels(cmd: Command, width: int, height: int) -> Command:
+    """From the 0-1000 scale some models answer in to frame pixels."""
+    if cmd.kind not in POINTED:
+        return cmd
+    return replace(
+        cmd,
+        x=min(round(cmd.x * width / 1000), width - 1),
+        y=min(round(cmd.y * height / 1000), height - 1),
+        dy=round(cmd.dy * height / 1000),
+    )
+
+
+def to_normalized(cmd: Command, width: int, height: int) -> Command:
+    """The inverse of to_pixels, for telling the model what it has already done."""
+    if cmd.kind not in POINTED:
+        return cmd
+    return replace(
+        cmd,
+        x=round(cmd.x * 1000 / width),
+        y=round(cmd.y * 1000 / height),
+        dy=round(cmd.dy * 1000 / height),
+    )
 
 
 _INT = r"(-?\d+)"

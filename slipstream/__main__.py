@@ -4,24 +4,25 @@ import argparse
 import asyncio
 from pathlib import Path
 
-from websockets.exceptions import InvalidStatus
+from websockets.exceptions import WebSocketException
 
 from .agent import Agent
+from .client import make_client
 from .config import Config
 from .helper import Helper, HelperGone
 from .metrics import Trace
-from .model import ModelClient
+from .model import StreamInterrupted
 
 
 async def doctor(cfg: Config) -> bool:
     """Check the API key and the macOS permissions. Makes no billable request."""
     results: dict[str, bool] = {}
-    client = ModelClient(cfg)
+    client = make_client(cfg)
     try:
         await client.connect()
-        results["OpenAI connection"] = True
-    except (OSError, InvalidStatus):
-        results["OpenAI connection"] = False
+        results["Model connection"] = True
+    except (OSError, StreamInterrupted, WebSocketException):
+        results["Model connection"] = False
     finally:
         await client.close()
 
@@ -57,7 +58,7 @@ async def doctor(cfg: Config) -> bool:
 
 async def run(cfg: Config, trace_file: Path | None) -> None:
     helper = Helper()
-    agent = Agent(cfg, helper, ModelClient(cfg), Trace(trace_file))
+    agent = Agent(cfg, helper, make_client(cfg), Trace(trace_file))
     try:
         await helper.launch()
         print("Hold Right Option and speak. Esc stops the agent. Ctrl-C quits.")

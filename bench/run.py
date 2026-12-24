@@ -16,12 +16,12 @@ from pathlib import Path
 
 from slipstream.agent import Agent
 from slipstream.baseline import run_baseline
+from slipstream.client import make_client
 from slipstream.commands import ParseError
 from slipstream.config import Config
 from slipstream.execute import CommandFailed
-from slipstream.http_model import HttpModelClient
 from slipstream.metrics import Trace
-from slipstream.model import BudgetExceeded, ModelClient, StreamInterrupted
+from slipstream.model import BudgetExceeded, StreamInterrupted
 from slipstream.state import Frame, LatestSlot
 
 from .chrome import Chrome, Page
@@ -30,7 +30,7 @@ from .tasks import RELEASE_S, TASKS, Task, judge, shift_delay, timeline
 BASELINES = {"baseline": False, "baseline_batched": True}
 VARIANTS: dict[str, dict] = {
     "full": {},
-    "eager": {"guess_after_s": 0.0},
+    "guess_after_pause": {"guess_after_s": 0.25},
     "no_ws": {"ws": False},
     "no_warm": {"warm": False},
     "no_speculate": {"speculate": False},
@@ -50,6 +50,11 @@ def order_of_runs(tasks: list[str], variants: list[str], n: int) -> list[tuple[s
     return runs
 
 
+def useful_variants(names: list[str], cfg: Config) -> list[str]:
+    """Drop variants that switch off something this provider does not have."""
+    return [n for n in names if not VARIANTS.get(n) or replace(cfg, **VARIANTS[n]) != cfg]
+
+
 async def replay(events, page: Page) -> None:
     """Deliver a recorded utterance as the Mac helper would."""
     start = time.monotonic()
@@ -63,8 +68,7 @@ async def trial(chrome: Chrome, cfg: Config, task: Task, variant: str, seed: int
     page = await chrome.page(seed, code=secrets.token_hex(4))
     # A budget per trial also stops a misbehaving one early.
     cfg = replace(cfg, **VARIANTS.get(variant, {}))
-    http = variant in BASELINES or not cfg.ws
-    client = HttpModelClient(cfg) if http else ModelClient(cfg)
+    client = make_client(cfg, whole_responses=variant in BASELINES)
     speech_over = asyncio.Event()
     background = []
 
@@ -75,9 +79,7 @@ async def trial(chrome: Chrome, cfg: Config, task: Task, variant: str, seed: int
         await page.evaluate("shift()")
 
     try:
-        if http:
-            # Open the pooled TLS connection first, as the WebSocket variants do.
-            await client._sdk.models.retrieve(cfg.model)
+        await client.connect()  # before the clock starts, for every variant
         if task.shifts:
             background.append(asyncio.create_task(shift()))
         events = timeline(task, seed, release_s)
@@ -100,13 +102,12 @@ async def trial(chrome: Chrome, cfg: Config, task: Task, variant: str, seed: int
             await replay(events, page)
             await final.wait()
             await asyncio.wait_for(
-                run_baseline(client, slot, task.spoken, page, trace, BASELINES[variant]), TIMEOUT_S
+                run_baseline(client, slot, task.spoken, page, trace, BASELINES[variant], cfg.normalized), TIMEOUT_S
             )
         else:
             agent = Agent(cfg, page, client, trace)
             background.append(asyncio.create_task(agent.run()))
             await asyncio.sleep(0)
-            await client.connect()
             await page.start_frames()
             await agent.slot.wait_newer(-1)
             await replay(events, page)
@@ -158,8 +159,8 @@ def measure(task, variant, seed, cfg, trace, log, client, error) -> dict:
 
 
 async def main_async(args) -> Path:
-    cfg = replace(Config.load(), model=args.model)
-    runs = order_of_runs(args.tasks, args.variants, args.n)
+    cfg = Config.load(model=args.model)
+    runs = order_of_runs(args.tasks, useful_variants(args.variants, cfg), args.n)
     runs = [r for r in runs if r[1] != "no_validate" or TASKS[r[0]].shifts]
     path = RESULTS / f"{datetime.now():%Y%m%d-%H%M%S}-{args.model}{args.tag}.jsonl"
     spent, finished = 0.0, 0
@@ -191,7 +192,7 @@ def main() -> None:
     every = [*BASELINES, *VARIANTS]
     p = argparse.ArgumentParser(prog="bench.run")
     p.add_argument("--n", type=int, default=20, help="trials per task and variant")
-    p.add_argument("--model", default="gpt-6-luna")
+    p.add_argument("--model", default=Config.model)
     p.add_argument("--tasks", nargs="+", choices=list(TASKS), default=list(TASKS))
     p.add_argument("--variants", nargs="+", choices=every, default=every)
     p.add_argument("--parallel", type=int, default=4)

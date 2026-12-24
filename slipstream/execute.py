@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Protocol
 
-from .commands import Command, is_risky
+from .commands import POINTED, Command, is_risky
 from .config import Config
 from .infer import Planned
 from .metrics import Trace
@@ -16,7 +16,6 @@ from .validate import check_target
 MAX_AGE_S = 5.0
 TYPE_CHUNK = 8  # characters sent between checks that the user has not interrupted
 ACTION_SETTLE_S = 0.06  # about two captured frames
-POINTED = {"click", "move", "scroll"}
 
 
 class CommandFailed(RuntimeError):

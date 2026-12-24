@@ -8,14 +8,14 @@ from .execute import ExecuteLoop
 from .helper import Helper
 from .infer import InferLoop
 from .metrics import Trace
-from .model import ModelClient
+from .client import StreamingClient
 from .state import Frame, Intent, LatestSlot
 
 CONFIRM_TIMEOUT_S = 15
 
 
 class Agent:
-    def __init__(self, cfg: Config, helper: Helper, client: ModelClient, trace: Trace) -> None:
+    def __init__(self, cfg: Config, helper: Helper, client: StreamingClient, trace: Trace) -> None:
         self._helper, self._client, self._trace = helper, client, trace
         self.slot: LatestSlot[Frame] = LatestSlot()
         self.intent = Intent()

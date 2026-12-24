@@ -16,4 +16,4 @@ def make_frame(seq=1, img=None, scale=1.0):
 
 @pytest.fixture
 def cfg():
-    return Config(api_key="sk-test-not-a-real-key")
+    return Config(api_key="sk-test-not-a-real-key", model="gpt-6-luna")

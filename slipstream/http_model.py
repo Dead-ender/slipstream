@@ -22,7 +22,10 @@ class HttpModelClient:
         self.usage = Usage(cfg.model)
 
     async def connect(self) -> None:
-        """Nothing to keep open beyond the SDK's own connection pool."""
+        """Open the pooled connection with a free request, so no trial pays for it."""
+        await self._sdk.models.retrieve(self._cfg.model)
+
+    async def wake(self) -> None: ...
 
     async def close(self) -> None:
         await self._sdk.close()
