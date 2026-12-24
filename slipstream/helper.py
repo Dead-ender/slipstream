@@ -78,7 +78,8 @@ class Helper:
             raise HelperGone("Slipstream.app quit") from e
         finally:
             for ack in self._acks.values():
-                ack.cancel()
+                if not ack.done():
+                    ack.set_exception(HelperGone("Slipstream.app quit"))
 
     def _acknowledge(self, message: dict) -> None:
         ack = self._acks.pop(message["id"], None)

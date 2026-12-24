@@ -69,6 +69,7 @@ class Agent:
                 self._helper.post("credit")
             case "talk_start":
                 self._latency = ""
+                self._trace.events.clear()  # only this request's timings are needed from here on
                 self.infer.on_talk_start()
                 self._show("listening", "Listening")
             case "partial" | "final" if not self.infer.busy:
@@ -80,7 +81,7 @@ class Agent:
                 self.infer.on_talk_end()
             case "final":
                 self.intent.update(m["text"], True)
-                self._show("working" if m["text"] else "idle", m["text"])
+                self._show(*(("working", m["text"]) if m["text"] else ("idle", "Heard nothing")))
             case "tap":
                 if self._confirming and not self._confirming.done():
                     self._confirming.set_result(True)

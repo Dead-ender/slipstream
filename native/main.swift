@@ -45,6 +45,8 @@ final class App: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             await requestPermissions()
             setUpKeys()
+            // Capture can only leave out apps that already have a window on screen.
+            overlay.show(state: "idle", text: "Hold Control+Option+S and speak")
             if CGPreflightScreenCaptureAccess() { await capture.restart() }
         }
     }

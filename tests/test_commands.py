@@ -141,3 +141,25 @@ def test_never_closed_string_is_an_error_not_silence():
     assert p.feed('type "half\nkey return\n') == []
     with pytest.raises(ParseError):
         p.close()
+
+
+@pytest.mark.parametrize("request_text", [
+    "find my chat with John and write hello",
+    "open Slack and type hello team",
+    "look up Sam and leave a note",
+])
+def test_return_after_writing_needs_confirmation(request_text):
+    assert is_risky(Command("key", text="return"), request_text)
+    assert is_risky(Command("type", text="hello\n"), request_text)
+
+
+def test_return_the_user_asked_for_is_fine():
+    assert not is_risky(Command("key", text="return"), "type hello and press return")
+    assert not is_risky(Command("key", text="return"), "hit enter")
+
+
+def test_out_of_range_model_coordinates_are_not_pulled_onto_the_screen():
+    from slipstream.commands import to_pixels
+
+    assert to_pixels(Command("click", x=1000, y=1000), 1280, 800) == Command("click", x=1279, y=799)
+    assert to_pixels(Command("click", x=1500, y=10), 1280, 800).x >= 1280

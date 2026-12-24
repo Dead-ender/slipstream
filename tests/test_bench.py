@@ -1,4 +1,3 @@
-import asyncio
 import json
 
 import httpx2
@@ -155,7 +154,6 @@ def test_report_numbers_match_raw_file(tmp_path):
 
 
 async def test_baseline_converts_normalized_coordinates(cfg):
-    from dataclasses import replace
     http, client, slot = rig(cfg, 'click 500 250 "Save"\ndone "ok"\n')
     driver = Driver()
     await run_baseline(client, slot, "click save", driver, Trace(), batched=True, normalized=True)

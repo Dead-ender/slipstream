@@ -70,8 +70,13 @@ final class Speech {
     private func listen() {
         usingMicrophone = true
         let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.channelCount > 0, format.sampleRate > 0 else {  // installTap would crash
+            bridge.send("error", ["text": "No microphone found"])
+            return
+        }
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [self] buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [self] buffer, _ in
             append(buffer)
         }
         do {
@@ -113,7 +118,7 @@ final class Speech {
     }
 
     private func stopMicrophone() {
-        guard usingMicrophone else { return }
+        guard usingMicrophone, engine.isRunning else { return }
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
     }

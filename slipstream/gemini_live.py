@@ -78,9 +78,13 @@ class _Session:
                     self._client._count(usage)
                 for call in message.get("toolCall", {}).get("functionCalls", []):
                     args = call.get("args", {})
-                    answer = self.answers.pop(args.get("request"), None)
+                    try:
+                        number = int(args.get("request", 0))
+                    except (TypeError, ValueError):
+                        number = 0  # matches no request
+                    answer = self.answers.pop(number, None)
                     if answer and not answer.done():
-                        answer.set_result(args.get("commands", ""))
+                        answer.set_result(str(args.get("commands", "")))
                     called = True
                 content = message.get("serverContent", {})
                 interrupted = interrupted or content.get("interrupted", False)
@@ -156,6 +160,7 @@ class GeminiLiveClient:
             "systemInstruction": {"parts": [{"text": LIVE_SYSTEM}]},
             "tools": [{"functionDeclarations": [_RUN]}],
         }
+        ws = None
         try:
             async with asyncio.timeout(OPEN_TIMEOUT_S):
                 ws = await connect(
@@ -170,6 +175,8 @@ class GeminiLiveClient:
         except ConnectionClosed as e:
             raise StreamInterrupted(e.rcvd.reason if e.rcvd else "session refused") from e
         except TimeoutError as e:
+            if ws:
+                await ws.close()
             raise StreamInterrupted("session did not open in time") from e
         except (OSError, WebSocketException) as e:
             raise StreamInterrupted(f"cannot reach Gemini: {type(e).__name__}") from e

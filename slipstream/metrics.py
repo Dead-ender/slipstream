@@ -8,6 +8,8 @@ class Trace:
 
     def __init__(self, path: Path | None = None) -> None:
         self.events: list[dict] = []
+        if path:
+            path.parent.mkdir(parents=True, exist_ok=True)
         self._file = open(path, "a", buffering=1) if path else None
 
     def mark(self, name: str, **fields) -> None:

@@ -2,7 +2,6 @@ import asyncio
 import json
 import struct
 
-import numpy as np
 import pytest
 
 from slipstream.agent import Agent
@@ -113,7 +112,8 @@ async def test_denied_app_is_reported_as_such(helper):
 
 
 async def test_socket_is_private_to_the_user(helper):
-    import os, stat
+    import os
+    import stat
 
     assert stat.S_IMODE(os.stat(os.path.dirname(helper.path)).st_mode) == 0o700
 
@@ -237,3 +237,31 @@ async def test_losing_the_screen_cancels_the_request(live):
 async def test_missing_permissions_are_named(live):
     live.mac.send(pack("permissions", **{"Screen Recording": False, "Microphone": True}))
     await until(lambda: any("Screen Recording" in t for s, t in shown(live.mac) if s == "error"))
+
+
+async def test_helper_quitting_mid_command_is_reported_as_such(helper):
+    async with FakeMac(helper.path) as mac:
+        mac._task.cancel()  # the Mac never acknowledges
+        reading = asyncio.create_task(helper.run())
+        sending = asyncio.create_task(helper.send(Command("key", text="tab"), 0, 0))
+        await asyncio.sleep(0.02)
+        mac.writer.close()
+        with pytest.raises(HelperGone):
+            await asyncio.wait_for(sending, 1)
+        await asyncio.gather(reading, return_exceptions=True)
+
+
+async def test_silence_is_explained(live):
+    live.mac.send(pack_frame(1))
+    live.mac.send(pack("talk_start"))
+    live.mac.send(pack("talk_end"))
+    live.mac.send(pack("final", text=""))
+    await until(lambda: ("idle", "Heard nothing") in shown(live.mac))
+
+
+async def test_trace_does_not_grow_forever(live):
+    live.mac.send(pack_frame(1))
+    for _ in range(3):
+        await speak(live.mac, "click save")
+        await until(lambda: not live.agent.infer.busy)
+    assert [e["name"] for e in live.trace.events].count("talk_start") == 1

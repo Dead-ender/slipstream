@@ -15,6 +15,7 @@ final class Overlay {
         panel.backgroundColor = .clear
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
+        panel.sharingType = .none
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         let back = NSVisualEffectView()
         back.material = .hudWindow

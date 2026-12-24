@@ -81,7 +81,7 @@ def main() -> None:
             raise SystemExit(0 if asyncio.run(doctor(cfg, args.app)) else 1)
         asyncio.run(run(cfg, args.trace))
     except HelperGone as e:
-        raise SystemExit(str(e))
+        raise SystemExit(str(e)) from None
     except KeyboardInterrupt:
         pass
 

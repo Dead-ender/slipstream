@@ -82,8 +82,19 @@ enum Input {
         }
     }
 
-    /// The app whose window is topmost at a point.
-    private static func app(at point: CGPoint) -> NSRunningApplication? {
+    /// The app a click at this point would reach.
+    ///
+    /// The Dock and the window server keep invisible windows over the whole screen, so the
+    /// topmost window is often not the answer. Outside the menu bar and Dock areas, only
+    /// ordinary apps count.
+    static func app(at point: CGPoint) -> NSRunningApplication? {
+        if let screen = NSScreen.screens.first, screen.frame.width > point.x, screen.frame.height > point.y {
+            let fromBottom = screen.frame.height - point.y  // AppKit counts upward
+            if fromBottom > screen.visibleFrame.maxY { return NSWorkspace.shared.menuBarOwningApplication }
+            if !screen.visibleFrame.contains(CGPoint(x: point.x, y: fromBottom)) {
+                return NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first
+            }
+        }
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         let windows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
         for window in windows {  // front to back
@@ -92,9 +103,12 @@ enum Input {
                 let raw = window[kCGWindowBounds as String] as? NSDictionary,
                 let bounds = CGRect(dictionaryRepresentation: raw), bounds.contains(point)
             else { continue }
-            return NSRunningApplication(processIdentifier: pid)
+            let app = NSRunningApplication(processIdentifier: pid)
+            if app == nil || app?.bundleIdentifier == "com.apple.dock" { continue }
+            return app
         }
-        return nil
+        // Nothing but the desktop, which belongs to the Finder.
+        return NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
     }
 
     private static func mouse(_ type: CGEventType, _ point: CGPoint) {

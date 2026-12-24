@@ -52,8 +52,9 @@ def to_pixels(cmd: Command, width: int, height: int) -> Command:
         return cmd
     return replace(
         cmd,
-        x=min(round(cmd.x * width / 1000), width - 1),
-        y=min(round(cmd.y * height / 1000), height - 1),
+        # 1000 is the far edge. Anything beyond it stays off screen and is refused later.
+        x=width - 1 if cmd.x == 1000 else round(cmd.x * width / 1000),
+        y=height - 1 if cmd.y == 1000 else round(cmd.y * height / 1000),
         dy=round(cmd.dy * height / 1000),
     )
 
@@ -188,9 +189,10 @@ _RISKY_REQUEST = _words(
     "forward", "comment", "invite", "book", "reserve",
 )  # fmt: skip
 _LOOKING_REQUEST = _words(
-    "search", "google", "find", "look up", "look for", "open", "go to", "navigate", "visit", "show", "press",
-    "new line",
+    "search", "google", "find", "look up", "look for", "open", "go to", "navigate", "visit", "show",
 )  # fmt: skip
+_WRITING_REQUEST = _words("write", "type", "chat", "note", "ask", "let", "leave", "add", "greet", "thank")
+_ASKS_FOR_RETURN = re.compile(r"\b(press|hit|tap) (the )?(return|enter)\b|\bnew line\b", re.IGNORECASE)
 # Parts of a window that only lead somewhere or take focus.
 _NAVIGATION = _words(
     "menu", "tab", "field", "box", "input", "search", "inbox", "compose", "new", "file", "edit", "view",
@@ -209,7 +211,8 @@ def is_risky(cmd: Command, intent_text: str) -> bool:
     makes them clearly harmless: an extra tap is cheaper than a message sent by mistake.
     """
     risky_request = bool(_RISKY_REQUEST.search(intent_text))
-    may_press_return = bool(_LOOKING_REQUEST.search(intent_text)) and not risky_request
+    only_looking = bool(_LOOKING_REQUEST.search(intent_text) and not _WRITING_REQUEST.search(intent_text))
+    may_press_return = not risky_request and (only_looking or bool(_ASKS_FOR_RETURN.search(intent_text)))
     match cmd.kind:
         case "click":
             if _RISKY_LABEL.search(cmd.label):

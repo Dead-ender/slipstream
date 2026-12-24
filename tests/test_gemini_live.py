@@ -24,6 +24,7 @@ class FakeLive:
         self.delay, self.answer = delay, answer
         self.sessions: list[list[dict]] = []
         self.silent = self.shrug = False
+        self.number_as = int
         self.drop_on_request = False
         self.refuse: str | None = None
 
@@ -71,7 +72,7 @@ class FakeLive:
         if self.shrug:
             await ws.send(json.dumps({"serverContent": {"turnComplete": True}}))
             return
-        call = {"id": f"c{number}", "name": "run", "args": {"request": number, "commands": self.answer}}
+        call = {"id": f"c{number}", "name": "run", "args": {"request": self.number_as(number), "commands": self.answer}}
         await ws.send(json.dumps({"toolCall": {"functionCalls": [call]}}).encode())
         await ws.send(json.dumps({"usageMetadata": {
             "promptTokenCount": 1500, "responseTokenCount": 30,
@@ -247,3 +248,9 @@ def test_live_config(lcfg):
     assert lcfg.warm and lcfg.normalized and not lcfg.stream_exec
     assert not replace(lcfg, ws=False).warm
     assert isinstance(make_client(lcfg), GeminiLiveClient)
+
+
+async def test_request_number_sent_as_text_is_understood(client, fake, monkeypatch):
+    monkeypatch.setattr("slipstream.gemini_live.ANSWER_TIMEOUT_S", 0.2)
+    fake.number_as = str
+    assert "Save" in await collect(client.stream(make_frame(), "go", [], None))

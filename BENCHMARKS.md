@@ -106,6 +106,10 @@ An earlier round on pre-review code is kept in [`before-review/`](bench/results/
   parser discarded the plan. Fixed.
 - Its medians were similar: 0.38–0.58 s against 0.99–1.55 s.
 
+A last bug check after these runs fixed problems outside the measured path: confirmation rules, the Mac
+helper and error handling. The benchmark was not repeated in full. A 20-trial spot check afterwards
+(10 per side) showed Slipstream completing all 10 of its trials in 0.34–0.77 s.
+
 Trials that hit the free tier's quota are repeated and not scored: 14 in this round, all in the
 ablation.
 
