@@ -145,3 +145,7 @@ Hold **Control+Option+S** and speak. **Esc** stops everything.
   risk of prompt injection; it does not remove it.
 - A session stops at $0.50 of estimated usage. Change it with `SLIPSTREAM_BUDGET_USD`.
 - The API key is read from `.env`, which git ignores.
+
+## License
+
+[MIT](LICENSE)

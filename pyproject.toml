@@ -3,6 +3,8 @@ name = "slipstream"
 version = "0.1.0"
 description = "A concurrent, voice-driven computer-use agent for macOS"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "websockets>=14",
