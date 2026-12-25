@@ -294,3 +294,25 @@ async def test_baseline_gets_the_same_second_chances(cfg):
     http, client, slot = rig(cfg, "explode\n", 'done "x"\n')
     await run_baseline(client, slot, "click a", Driver(), Trace(), batched=True)
     assert len(http.requests) == 2
+
+
+def test_silence_around_a_recording_is_removed(tmp_path):
+    """Leftover silence would give the agent free time before the key comes up."""
+    import wave
+
+    import numpy as np
+
+    from bench.speech import trim_silence
+
+    rate = 16000
+    noise = np.random.default_rng(0).normal(0, 30, rate * 4)
+    noise[rate : rate * 2] += 8000 * np.sin(
+        np.arange(rate) * 0.2
+    )  # one second of sound, after one of silence
+    source = tmp_path / "in.wav"
+    with wave.open(str(source), "wb") as w:
+        w.setparams((1, 2, rate, 0, "NONE", ""))
+        w.writeframes(noise.astype("<i2").tobytes())
+    trim_silence(source, tmp_path / "out.wav")
+    with wave.open(str(tmp_path / "out.wav")) as w:
+        assert 1.0 <= w.getnframes() / w.getframerate() <= 1.15

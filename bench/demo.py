@@ -22,7 +22,7 @@ from slipstream.helper import Helper
 
 from .chrome import Chrome
 from .run import trial
-from .speech import SPOKEN, Listener
+from .speech import SPOKEN, Listener, prepare_recording
 from .tasks import RELEASE_S, TASKS
 
 W, H, FPS = 1920, 1080, 30
@@ -99,7 +99,7 @@ def draw(title: str, takes: list[Take], t: float) -> np.ndarray:
             clicked = ", ".join(take.row["log"]) or "nothing"
             verdict = "correct" if ok else f"wrong: it did “{clicked}”"
             d.text((x, y + PANEL_H + 100), verdict, GOOD if ok else BAD, font(32), anchor="lm")
-    note = "Real speed · spoken audio files into on-device recognition · same Gemini model, prompt and page on both sides"
+    note = "Real speed · recorded speech into on-device recognition · same Gemini model, prompt and page on both sides"
     d.text((W / 2, H - 34), note, DIM, font(24), anchor="mm")
     return cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
 
@@ -114,7 +114,26 @@ def card(lines: list[tuple[str, int, bool]], seconds: float) -> list[np.ndarray]
     return [cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)] * int(seconds * FPS)
 
 
-async def record(tasks: list[str], folder: Path, seed: int) -> list[tuple[str, list[Take], Path]]:
+def sound_for(name: str, folder: Path, voices: Path | None) -> Path:
+    """The person's recording of a task, or a macOS voice if no recordings are given."""
+    if voices is None:
+        audio = folder / f"{name}.aiff"
+        subprocess.run(["say", "-v", "Samantha", "-o", audio, SPOKEN[name]], check=True)
+        return audio
+    recordings = [
+        p for p in voices.glob(f"{name}.*") if p.suffix.lower() in {".m4a", ".wav", ".aiff", ".mp3", ".caf"}
+    ]
+    if len(recordings) != 1:
+        raise SystemExit(f"Expected one recording named {name} in {voices}, found {len(recordings)}.")
+    audio = folder / f"{name}.wav"
+    prepare_recording(recordings[0], audio)
+    return audio
+
+
+async def record(
+    tasks: list[str], folder: Path, seed: int, voices: Path | None
+) -> list[tuple[str, list[Take], Path]]:
+    sounds = {name: sound_for(name, folder, voices) for name in tasks}  # fail before anything starts
     cfg = Config.load()
     helper = Helper()
     ready = asyncio.Event()
@@ -127,8 +146,7 @@ async def record(tasks: list[str], folder: Path, seed: int) -> list[tuple[str, l
         listener = Listener(helper)
         async with Chrome() as chrome:
             for name in tasks:
-                audio = folder / f"{name}.aiff"
-                subprocess.run(["say", "-v", "Samantha", "-o", audio, SPOKEN[name]], check=True)
+                audio = sounds[name]
                 takes = []
                 for variant, _ in SIDES:
                     recorded: list = []
@@ -156,7 +174,7 @@ async def record(tasks: list[str], folder: Path, seed: int) -> list[tuple[str, l
     return scenes
 
 
-def render(scenes, out: Path) -> None:
+def render(scenes, out: Path, person: bool) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     silent = out.with_suffix(".silent.mp4")
     video = cv2.VideoWriter(str(silent), cv2.VideoWriter_fourcc(*"avc1"), FPS, (W, H))
@@ -182,7 +200,7 @@ def render(scenes, out: Path) -> None:
         sounds.append(f"{audio}@{count / FPS:.3f}")
         length = max(t.finish for t in takes) + 1.8
         put(draw(TITLES[name], takes, i / FPS) for i in range(int(length * FPS)))
-    put(card([("Recorded in a test browser with synthetic voices", 48, True),
+    put(card([(f"Recorded in a test browser with {'a real' if person else 'a synthetic'} voice", 48, True),
               ("Live control of a real Mac desktop has not been tested yet", 36, False),
               ("Method and full results: BENCHMARKS.md", 36, False)], 4))  # fmt: skip
     video.release()
@@ -197,10 +215,15 @@ def main() -> None:
     p = argparse.ArgumentParser(prog="bench.demo")
     p.add_argument("--out", type=Path, default=Path("demo/slipstream.mp4"))
     p.add_argument("--tasks", nargs="+", choices=list(TASKS), default=["menu", "moving", "correction"])
+    p.add_argument("--voices", type=Path, help="folder with your own recordings, named after the tasks")
     p.add_argument("--seed", type=int, default=3)
     args = p.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        render(asyncio.run(record(args.tasks, Path(folder), args.seed)), args.out)
+        render(
+            asyncio.run(record(args.tasks, Path(folder), args.seed, args.voices)),
+            args.out,
+            person=args.voices is not None,
+        )
 
 
 if __name__ == "__main__":

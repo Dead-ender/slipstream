@@ -14,8 +14,11 @@ import json
 import subprocess
 import tempfile
 import time
+import wave
 from datetime import datetime
 from pathlib import Path
+
+import numpy as np
 
 from slipstream.config import Config
 from slipstream.helper import Helper
@@ -27,6 +30,30 @@ from .tasks import RELEASE_S, TASKS
 VOICES = ("Samantha", "Daniel", "Rishi")
 SPOKEN = {name: task.spoken for name, task in TASKS.items()}
 SPOKEN["correction"] = "click the Archive button [[slnc 600]] no wait, click Reply instead"
+
+
+def trim_silence(source: Path, target: Path) -> None:
+    """Cut the silence before and after the words in a WAV file, keeping 50 ms on each side."""
+    with wave.open(str(source)) as w:
+        params, data = w.getparams(), w.readframes(w.getnframes())
+    samples = np.frombuffer(data, "<i2").reshape(-1, params.nchannels)
+    step = params.framerate // 100
+    loudness = [
+        np.sqrt(np.mean(samples[i : i + step].astype(float) ** 2)) for i in range(0, len(samples), step)
+    ]
+    heard = np.flatnonzero(np.array(loudness) > 0.08 * np.percentile(loudness, 98))
+    first, last = max(0, heard[0] - 5) * step, (heard[-1] + 6) * step
+    with wave.open(str(target), "wb") as w:
+        w.setparams(params)
+        w.writeframes(samples[first:last].tobytes())
+
+
+def prepare_recording(source: Path, target: Path) -> None:
+    """Turn a recording in any format macOS can read into a trimmed WAV file."""
+    raw = target.with_suffix(".raw.wav")
+    subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16@44100", "-c", "1", source, raw], check=True)
+    trim_silence(raw, target)
+    raw.unlink()
 
 
 class Listener:

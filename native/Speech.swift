@@ -14,7 +14,9 @@ final class Speech {
     private var session = 0
     private var open = false
     private var stopping = false
-    private var finished = ""  // text from recognition tasks that ended while the key was held
+    private var finished = ""  // text from stretches of speech that have ended while the key is held
+    private var stretch = ""  // what is heard since then
+    private var stretchEnded = false
     private var restarts = 0
     private let lock = NSLock()  // guards `request`, which audio threads append to
     private var usingMicrophone = true
@@ -31,7 +33,8 @@ final class Speech {
         session += 1
         let id = session
         open = true
-        (text, finished, stopping, restarts) = ("", "", false, 0)
+        (text, finished, stretch, stretchEnded) = ("", "", "", false)
+        (stopping, restarts) = (false, 0)
         recognize(id)
         if let file { feed(file) } else { listen() }
     }
@@ -48,7 +51,14 @@ final class Speech {
                 guard id == session, open else { return }
                 if let result {
                     let heard = result.bestTranscription.formattedString
-                    if !heard.isEmpty { text = finished.isEmpty ? heard : finished + " " + heard }
+                    if !heard.isEmpty {
+                        // After a pause the recognizer starts its text over, dropping what came before.
+                        if stretchEnded || startsOver(heard) { finished = text }
+                        (stretch, stretchEnded) = (heard, false)
+                        text = finished.isEmpty ? heard : finished + " " + heard
+                    }
+                    // Metadata arrives with the last result of a stretch.
+                    if result.speechRecognitionMetadata != nil { stretchEnded = true }
                     if !result.isFinal { bridge.send("partial", ["text": text]) }
                 }
                 guard error != nil || result?.isFinal == true else { return }  // silence is reported as an error
@@ -56,11 +66,18 @@ final class Speech {
                     finish()
                 } else {
                     restarts += 1
-                    finished = text
+                    (finished, stretch, stretchEnded) = (text, "", false)
                     recognize(id)
                 }
             }
         }
+    }
+
+    /// Whether new text replaces the current stretch instead of revising it: much shorter,
+    /// and beginning with a different word.
+    private func startsOver(_ heard: String) -> Bool {
+        let old = stretch.lowercased().split(separator: " "), new = heard.lowercased().split(separator: " ")
+        return old.count >= 3 && new.count * 2 <= old.count && old.first != new.first
     }
 
     private func append(_ buffer: AVAudioPCMBuffer) {

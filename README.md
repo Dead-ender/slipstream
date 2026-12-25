@@ -8,8 +8,9 @@ A voice-driven computer-use agent for the Mac that starts working before you fin
 
 ![Slipstream next to a traditional screenshot loop](demo/preview.gif)
 
-*One take per side at real speed, in a test browser with synthetic speech.
-[Full video with sound](demo/slipstream.mp4).*
+*One take per side at real speed: a person's recorded voice, in a test browser.*
+
+**Videos:** [demo with sound](demo/slipstream.mp4) (34 s) · [narrated walkthrough](demo/walkthrough.mp4) (2 min)
 
 Most computer-use agents take a screenshot, wait for the model, act, and repeat. Slipstream runs
 four loops at once: it watches the screen, listens, thinks and acts. By the time you stop talking,
@@ -51,7 +52,7 @@ method, every failure and the raw data.
 |---|---|
 | The four loops, click validation, interruption, budget | Automated tests and real model runs |
 | Acting on a page | Real model, real Chrome page (headless) |
-| Speech recognition | Apple's on-device recognizer, fed with synthetic-voice audio files |
+| Speech recognition | Apple's on-device recognizer, fed with synthetic voices, plus three commands recorded by a person |
 | **Microphone, live screen capture, real mouse and keyboard, talk key, overlay** | **Written and compiled, not yet run end to end** |
 | OpenAI models | Client passes tests against a fake server; never run against the real API |
 
