@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   tests:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest  # the Python tests need no Mac
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
