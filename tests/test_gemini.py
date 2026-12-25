@@ -16,7 +16,14 @@ def chunk(text="", finish=None, tokens_out=5):
     c = {"content": {"role": "model", "parts": [{"text": text}]}}
     if finish:
         c["finishReason"] = finish
-    return {"candidates": [c], "usageMetadata": {"promptTokenCount": 800, "candidatesTokenCount": tokens_out, "thoughtsTokenCount": 1}}
+    return {
+        "candidates": [c],
+        "usageMetadata": {
+            "promptTokenCount": 800,
+            "candidatesTokenCount": tokens_out,
+            "thoughtsTokenCount": 1,
+        },
+    }
 
 
 class FakeGemini:
@@ -29,11 +36,15 @@ class FakeGemini:
         if request.method == "GET":
             return httpx2.Response(200, json={})
         if self.status != 200:
-            return httpx2.Response(self.status, json={"error": {"code": self.status, "message": "quota exceeded"}})
+            return httpx2.Response(
+                self.status, json={"error": {"code": self.status, "message": "quota exceeded"}}
+            )
         if "stream" in request.url.path:
             return httpx2.Response(200, text="".join(f"data: {json.dumps(c)}\r\n\r\n" for c in self.chunks))
         text = "".join(c["candidates"][0]["content"]["parts"][0]["text"] for c in self.chunks)
-        return httpx2.Response(200, json=chunk(text, self.chunks[-1]["candidates"][0].get("finishReason"), 12))
+        return httpx2.Response(
+            200, json=chunk(text, self.chunks[-1]["candidates"][0].get("finishReason"), 12)
+        )
 
     def body(self, i=-1):
         return json.loads(self.requests[i].content)
@@ -97,11 +108,14 @@ async def test_abandoned_stream_counts_what_was_reported(gcfg):
     assert c.usage.input == 800 and c.usage.reserved_usd == pytest.approx(0)
 
 
-@pytest.mark.parametrize("fake,why", [
-    (FakeGemini(status=429), "quota exceeded"),
-    (FakeGemini(chunk("click 5")), "early"),
-    (FakeGemini(chunk("click 5", "MAX_TOKENS")), "MAX_TOKENS"),
-])
+@pytest.mark.parametrize(
+    "fake,why",
+    [
+        (FakeGemini(status=429), "quota exceeded"),
+        (FakeGemini(chunk("click 5")), "early"),
+        (FakeGemini(chunk("click 5", "MAX_TOKENS")), "MAX_TOKENS"),
+    ],
+)
 async def test_failures_raise_interrupted(gcfg, fake, why):
     with pytest.raises(StreamInterrupted, match=why):
         await collect(client_for(gcfg, fake).stream(make_frame(), "go", [], None))

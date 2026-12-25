@@ -43,7 +43,9 @@ def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
 
 
 class Take:
-    def __init__(self, row: dict, frames: list[tuple[int, bytes]], heard: list[tuple[float, str, str]]) -> None:
+    def __init__(
+        self, row: dict, frames: list[tuple[int, bytes]], heard: list[tuple[float, str, str]]
+    ) -> None:
         start = next(t for t, kind, _ in heard if kind == "talk_start")
         self.row = row
         self.frames = [((t / 1e9) - start, jpeg) for t, jpeg in frames]
@@ -139,7 +141,14 @@ async def record(tasks: list[str], folder: Path, seed: int) -> list[tuple[str, l
 
                     row = await trial(chrome, cfg, TASKS[name], variant, seed, RELEASE_S, speak=speak)
                     takes.append(Take(row, recorded, list(listener.heard)))
-                    print(name, variant, "ok" if row["ok"] else "BAD", row["first_action_ms"], row["error"] or "", flush=True)
+                    print(
+                        name,
+                        variant,
+                        "ok" if row["ok"] else "BAD",
+                        row["first_action_ms"],
+                        row["error"] or "",
+                        flush=True,
+                    )
                 scenes.append((name, takes, audio))
     finally:
         reading.cancel()
@@ -159,7 +168,15 @@ def render(scenes, out: Path) -> None:
             video.write(f)
             count += 1
 
-    put(card([("Slipstream", 92, True), ("A Mac agent that starts working before you finish speaking", 40, False)], 3))
+    put(
+        card(
+            [
+                ("Slipstream", 92, True),
+                ("A Mac agent that starts working before you finish speaking", 40, False),
+            ],
+            3,
+        )
+    )
     for name, takes, audio in scenes:
         put(card([(TITLES[name], 60, True)], 1.6))
         sounds.append(f"{audio}@{count / FPS:.3f}")
@@ -169,7 +186,9 @@ def render(scenes, out: Path) -> None:
               ("Live control of a real Mac desktop has not been tested yet", 36, False),
               ("Method and full results: BENCHMARKS.md", 36, False)], 4))  # fmt: skip
     video.release()
-    subprocess.run(["swift", str(Path(__file__).parent / "mux.swift"), str(silent), str(out), *sounds], check=True)
+    subprocess.run(
+        ["swift", str(Path(__file__).parent / "mux.swift"), str(silent), str(out), *sounds], check=True
+    )
     silent.unlink()
     print(f"{count / FPS:.0f} s of video")
 

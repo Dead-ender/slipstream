@@ -1,12 +1,23 @@
 # Slipstream
 
+[![tests](https://github.com/Dead-ender/slipstream/actions/workflows/tests.yml/badge.svg)](https://github.com/Dead-ender/slipstream/actions/workflows/tests.yml)
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
+![macOS 15+](https://img.shields.io/badge/macOS-15%2B-lightgrey)
+
 A voice-driven computer-use agent for the Mac that starts working before you finish speaking.
 
-Most computer-use agents take a screenshot, wait for the model, act, and repeat. Slipstream
-runs four loops at once (observe, listen, infer, execute), so by the time you stop talking
+![Slipstream next to a traditional screenshot loop](demo/preview.gif)
+
+*One take per side at real speed, in a test browser with synthetic speech.
+[Full video with sound](demo/slipstream.mp4).*
+
+Most computer-use agents take a screenshot, wait for the model, act, and repeat. Slipstream runs
+four loops at once: it watches the screen, listens, thinks and acts. By the time you stop talking,
 the model has usually seen the screen and is already answering.
 
-**Median time from end of speech to first action, scripted speech, 10 trials per cell:**
+## Results
+
+Median time from the end of speech to the first action, scripted speech, 10 trials per cell:
 
 | Task | Slipstream | One action per screenshot | Whole response per screenshot |
 |---|---|---|---|
@@ -16,16 +27,25 @@ the model has usually seen the screen and is already answering.
 | Correction mid-sentence | **0.43 s** | 1.30 s | 1.22 s |
 | Button that moves | **0.53 s** | 1.10 s | 1.18 s |
 
-With real speech recognition the medians were 0.66–0.69 s against 1.02–1.28 s, and two of nine plain
-clicks went wrong after a misheard word.
+All three use the same model, prompt and page. With real on-device speech recognition the medians were
+0.66–0.69 s against 1.02–1.28 s, and two of nine plain clicks went wrong after a misheard word.
+Speed costs tokens: 1.7 to 10.7 times the leaner loop. See [BENCHMARKS.md](BENCHMARKS.md) for the
+method, every failure and the raw data.
 
-All three use the same model, prompt and page. Method, failures, costs and results with real
-speech recognition are in [BENCHMARKS.md](BENCHMARKS.md). How it works is in
-[ARCHITECTURE.md](ARCHITECTURE.md).
+## How it works
 
-**Demo:** [demo/slipstream.mp4](demo/slipstream.mp4), 34 seconds, one take per side at real speed.
+- **Guess early, act late.** Each new word updates a guess at the request. Its commands are held
+  until you finish, and dropped if the final words differ.
+- **Always the newest frame.** A one-frame buffer replaces old screenshots instead of queueing them.
+- **Look before clicking.** The target is compared with what the model saw. If it moved, it is
+  found again; if it is gone, the agent looks again instead of clicking.
+- **Interruptible.** Changing your mind outdates everything already planned. Esc stops it all.
+- **Quiet when idle.** No model calls are made until you speak.
 
-## What has and has not been tested
+[ARCHITECTURE.md](ARCHITECTURE.md) explains the design and its trade-offs.
+[Challenges.docx](docs/Challenges.docx) covers the problems met along the way.
+
+## Status
 
 | Part | Status |
 |---|---|
@@ -43,7 +63,7 @@ speech recognition are in [BENCHMARKS.md](BENCHMARKS.md). How it works is in
 - Google Chrome, for the benchmark
 - A Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey)
 
-## Setup
+## Quick start
 
 ```bash
 uv sync
@@ -103,6 +123,15 @@ uv run python -m slipstream run
 ```
 
 Hold **Control+Option+S** and speak. **Esc** stops everything.
+
+## Project layout
+
+| Folder | Contents |
+|---|---|
+| `slipstream/` | The agent: state, inference, execution, target checks, model clients |
+| `native/` | Swift helper: capture, speech, shortcuts, input, status overlay |
+| `bench/` | Test page, headless Chrome driver, runners, reports and raw results |
+| `tests/` | Automated tests; no key, network or permissions needed |
 
 ## Privacy and safety
 

@@ -70,7 +70,9 @@ async def replay(events, page: Page) -> None:
         page.on_message({"type": kind, "text": text, "size": 0}, b"")
 
 
-async def trial(chrome: Chrome, cfg: Config, task: Task, variant: str, seed: int, release_s: float, speak=None) -> dict:
+async def trial(
+    chrome: Chrome, cfg: Config, task: Task, variant: str, seed: int, release_s: float, speak=None
+) -> dict:
     """`speak(page)` delivers the utterance; by default a scripted one is replayed."""
     trace = Trace()
     page = await chrome.page(seed, code=secrets.token_hex(4))
@@ -116,7 +118,8 @@ async def trial(chrome: Chrome, cfg: Config, task: Task, variant: str, seed: int
             await speak(page)
             await final.wait()
             await asyncio.wait_for(
-                run_baseline(client, slot, request[0], page, trace, BASELINES[variant], cfg.normalized), TIMEOUT_S
+                run_baseline(client, slot, request[0], page, trace, BASELINES[variant], cfg.normalized),
+                TIMEOUT_S,
             )
         else:
             agent = Agent(cfg, page, client, trace)
@@ -218,7 +221,9 @@ async def main_async(args) -> Path:
                           f"{row['first_action_ms']} ms  {row['error'] or ''}", flush=True)  # fmt: skip
 
             await asyncio.gather(*(one(*r) for r in runs))
-    print(f"\n{finished} of {len(runs)} trials, about ${spent:.3f} at list price, {refused} repeated after quota errors\n{path}")
+    print(
+        f"\n{finished} of {len(runs)} trials, about ${spent:.3f} at list price, {refused} repeated after quota errors\n{path}"
+    )
     if finished < len(runs):
         print("Stopped early: budget reached.")
     return path

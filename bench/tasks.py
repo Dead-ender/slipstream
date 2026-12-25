@@ -23,7 +23,11 @@ TASKS = {
     t.name: t
     for t in (
         Task("click", "click the Archive button", ("Archive",)),
-        Task("form", "set the name to Priya Shah the city to Pune and the company to Acme Tools", ("form complete",)),
+        Task(
+            "form",
+            "set the name to Priya Shah the city to Pune and the company to Acme Tools",
+            ("form complete",),
+        ),
         Task("menu", "open the File menu and choose Export", ("File", "Export")),
         Task("moving", "click the Archive button", ("Archive",), shifts=True),
         Task("correction", "click the Archive button | no wait click Reply instead", ("Reply",)),

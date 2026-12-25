@@ -70,7 +70,9 @@ class FakeOpenAI:
 
         parent = p.get("previous_response_id")
         if parent and (self.forget_parents or parent not in self.known):
-            await send(type="error", status=400, error={"code": "previous_response_not_found", "message": "gone"})
+            await send(
+                type="error", status=400, error={"code": "previous_response_not_found", "message": "gone"}
+            )
             return
         self._n += 1
         rid = f"resp_{self._n}"
@@ -93,9 +95,7 @@ class FakeOpenAI:
 
 
 def images(payload: dict) -> int:
-    return sum(
-        part["type"] == "input_image" for item in payload["input"] for part in item["content"]
-    )
+    return sum(part["type"] == "input_image" for item in payload["input"] for part in item["content"])
 
 
 def last_text(payload: dict) -> str:

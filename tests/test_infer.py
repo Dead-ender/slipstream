@@ -191,7 +191,9 @@ async def test_new_speech_abandons_running_request(cfg):
 
 
 async def test_look_waits_for_settled_screen_then_infers(cfg):
-    script = lambda p: 'click 5 5 "item"\ndone "ok"\n' if "Already done" in last_text(p) else 'click 5 5 "menu"\nlook\n'
+    script = lambda p: (
+        'click 5 5 "item"\ndone "ok"\n' if "Already done" in last_text(p) else 'click 5 5 "menu"\nlook\n'
+    )
     async with FakeOpenAI(script) as fake, Rig(cfg, fake) as rig:
         await rig.say("open the menu item")
         await rig.until(lambda: rig.clicked == ["menu"])
@@ -354,14 +356,20 @@ async def test_good_commands_before_a_bad_line_run_even_when_not_streaming(cfg):
 
 
 async def test_changed_number_is_not_a_match(cfg):
-    async with FakeOpenAI(lambda p: f'type "{last_text(p).splitlines()[0].split()[-1]}"\ndone\n') as fake, Rig(cfg, fake) as rig:
+    async with (
+        FakeOpenAI(lambda p: f'type "{last_text(p).splitlines()[0].split()[-1]}"\ndone\n') as fake,
+        Rig(cfg, fake) as rig,
+    ):
         await rig.say("set amount to 15", hold=0.1, final="set amount to 1.5")
         await rig.until(lambda: any(c.kind == "type" for c in rig.ran))
         assert [c.text for c in rig.ran if c.kind == "type"] == ["1.5"]
 
 
 async def test_dictated_text_needs_an_exact_match(cfg):
-    async with FakeOpenAI(lambda p: f'type "{last_text(p).splitlines()[0].split()[-1]}"\ndone\n') as fake, Rig(cfg, fake) as rig:
+    async with (
+        FakeOpenAI(lambda p: f'type "{last_text(p).splitlines()[0].split()[-1]}"\ndone\n') as fake,
+        Rig(cfg, fake) as rig,
+    ):
         await rig.say("please type hello", hold=0.1, final="please type Hello!")
         await rig.until(lambda: any(c.kind == "type" for c in rig.ran))
         assert [c.text for c in rig.ran if c.kind == "type"] == ["Hello!"]

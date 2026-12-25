@@ -2,6 +2,7 @@
 name = "slipstream"
 version = "0.1.0"
 description = "A concurrent, voice-driven computer-use agent for macOS"
+readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "websockets>=14",
@@ -20,6 +21,12 @@ dev = [
     "pytest-xdist>=3.9.0",
     "python-docx>=1.2.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/Dead-ender/slipstream"
+
+[tool.ruff]
+line-length = 110
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

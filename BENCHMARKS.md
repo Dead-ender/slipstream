@@ -98,7 +98,7 @@ Checking the target before clicking, on the moving page, 10 trials each:
 ## Failures and earlier runs
 
 None of Slipstream's trials failed in the runs above. That is not a claim that it cannot fail.
-An earlier round, on code before those fixes, is kept in [`before-review/`](bench/results/before-review):
+An earlier round, on code before those fixes, is kept in [`earlier-round/`](bench/results/earlier-round):
 
 - **Moving button, 1 of 18 failed:** the page moved 12 ms before the click, too late to be captured.
   Nothing in the later code removes that gap.

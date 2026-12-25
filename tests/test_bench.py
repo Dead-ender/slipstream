@@ -26,17 +26,45 @@ class FakeHttp:
         self.requests.append(body)
         text = self.texts.pop(0)
         response = {
-            "id": "r1", "object": "response", "created_at": 0, "model": body["model"], "status": "completed",
-            "output": [{"type": "message", "id": "m", "role": "assistant", "status": "completed",
-                        "content": [{"type": "output_text", "text": text, "annotations": []}]}],
-            "usage": {"input_tokens": 1000, "output_tokens": 20, "total_tokens": 1020,
-                      "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 0}},
-            "parallel_tool_calls": False, "tool_choice": "auto", "tools": [],
+            "id": "r1",
+            "object": "response",
+            "created_at": 0,
+            "model": body["model"],
+            "status": "completed",
+            "output": [
+                {
+                    "type": "message",
+                    "id": "m",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "output_text", "text": text, "annotations": []}],
+                }
+            ],
+            "usage": {
+                "input_tokens": 1000,
+                "output_tokens": 20,
+                "total_tokens": 1020,
+                "input_tokens_details": {"cached_tokens": 0},
+                "output_tokens_details": {"reasoning_tokens": 0},
+            },
+            "parallel_tool_calls": False,
+            "tool_choice": "auto",
+            "tools": [],
         }
         if not body.get("stream"):
             return httpx2.Response(200, json=response)
-        events = [{"type": "response.output_text.delta", "delta": c, "item_id": "m", "output_index": 0,
-                   "content_index": 0, "sequence_number": i, "logprobs": []} for i, c in enumerate(text)]
+        events = [
+            {
+                "type": "response.output_text.delta",
+                "delta": c,
+                "item_id": "m",
+                "output_index": 0,
+                "content_index": 0,
+                "sequence_number": i,
+                "logprobs": [],
+            }
+            for i, c in enumerate(text)
+        ]
         events.append({"type": "response.completed", "response": response, "sequence_number": 999})
         sse = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
         return httpx2.Response(200, text=sse, headers={"content-type": "text/event-stream"})
@@ -69,7 +97,9 @@ async def test_baseline_uses_same_prompt_and_model(cfg):
 
 
 async def test_classic_baseline_runs_one_command_per_request(cfg):
-    http, client, slot = rig(cfg, 'click 5 5 "a"\nclick 6 6 "b"\ndone "x"\n', 'click 6 6 "b"\ndone "x"\n', 'done "x"\n')
+    http, client, slot = rig(
+        cfg, 'click 5 5 "a"\nclick 6 6 "b"\ndone "x"\n', 'click 6 6 "b"\ndone "x"\n', 'done "x"\n'
+    )
     driver = Driver()
     await run_baseline(client, slot, "click a then b", driver, Trace(), batched=False)
     assert driver.sent == ['click 5 5 "a"', 'click 6 6 "b"']
@@ -103,7 +133,9 @@ def test_replay_word_timing_identical_across_variants():
 
 def test_every_variant_sees_every_task_and_seed():
     runs = order_of_runs(["click", "form"], ["full", "baseline"], n=3)
-    assert sorted(runs) == sorted((t, v, i) for t in ("click", "form") for v in ("full", "baseline") for i in range(3))
+    assert sorted(runs) == sorted(
+        (t, v, i) for t in ("click", "form") for v in ("full", "baseline") for i in range(3)
+    )
     first_block = runs[:2]
     assert {r[1] for r in first_block} == {"full", "baseline"}
 
@@ -114,20 +146,56 @@ def test_variants_change_one_flag_each():
     assert VARIANTS["no_warm"] == {"warm": False}
 
 
-@pytest.mark.parametrize("log,ok,wrong", [
-    (["Reply"], True, 0),
-    (["Archive", "Reply"], False, 1),
-    ([], False, 0),
-    (["Reply", "Reply"], False, 1),
-])
+@pytest.mark.parametrize(
+    "log,ok,wrong",
+    [
+        (["Reply"], True, 0),
+        (["Archive", "Reply"], False, 1),
+        ([], False, 0),
+        (["Reply", "Reply"], False, 1),
+    ],
+)
 def test_judge_counts_wrong_actions(log, ok, wrong):
     assert judge(["Reply"], log) == (ok, wrong)
 
 
 ROWS = [
-    {"task": "click", "variant": "full", "model": "m", "ok": True, "wrong": 0, "first_action_ms": 100.0, "complete_ms": 110.0, "cost_usd": 0.001, "requests": 2, "guess": "hit"},
-    {"task": "click", "variant": "full", "model": "m", "ok": True, "wrong": 0, "first_action_ms": 300.0, "complete_ms": 310.0, "cost_usd": 0.001, "requests": 2, "guess": "miss"},
-    {"task": "click", "variant": "full", "model": "m", "ok": False, "wrong": 1, "first_action_ms": None, "complete_ms": None, "cost_usd": 0.002, "requests": 3, "guess": None},
+    {
+        "task": "click",
+        "variant": "full",
+        "model": "m",
+        "ok": True,
+        "wrong": 0,
+        "first_action_ms": 100.0,
+        "complete_ms": 110.0,
+        "cost_usd": 0.001,
+        "requests": 2,
+        "guess": "hit",
+    },
+    {
+        "task": "click",
+        "variant": "full",
+        "model": "m",
+        "ok": True,
+        "wrong": 0,
+        "first_action_ms": 300.0,
+        "complete_ms": 310.0,
+        "cost_usd": 0.001,
+        "requests": 2,
+        "guess": "miss",
+    },
+    {
+        "task": "click",
+        "variant": "full",
+        "model": "m",
+        "ok": False,
+        "wrong": 1,
+        "first_action_ms": None,
+        "complete_ms": None,
+        "cost_usd": 0.002,
+        "requests": 3,
+        "guess": None,
+    },
 ]
 
 
@@ -163,6 +231,7 @@ async def test_baseline_converts_normalized_coordinates(cfg):
 def test_variants_that_change_nothing_are_skipped():
     from bench.run import useful_variants
     from slipstream.config import Config
+
     gemini = Config(api_key="x", model="gemini-3.5-flash-lite")
     assert "no_warm" not in useful_variants(["full", "no_warm", "no_speculate"], gemini)
     assert "no_warm" in useful_variants(["full", "no_warm"], Config(api_key="x", model="gpt-6-luna"))
@@ -186,10 +255,15 @@ def test_request_says_whether_anything_has_been_done():
 def test_quota_trials_are_repeated_not_scored():
     from bench.run import hit_quota
 
-    refused = {"events": [{"name": "infer_error", "message": "HTTP 429: You exceeded your current quota"}], "error": None}
+    refused = {
+        "events": [{"name": "infer_error", "message": "HTTP 429: You exceeded your current quota"}],
+        "error": None,
+    }
     assert hit_quota(refused)
     assert hit_quota({"events": [], "error": "StreamInterrupted: You exceeded your current quota, please"})
-    assert not hit_quota({"events": [{"name": "infer_error", "message": "no answer in time"}], "error": "TimeoutError: "})
+    assert not hit_quota(
+        {"events": [{"name": "infer_error", "message": "no answer in time"}], "error": "TimeoutError: "}
+    )
 
 
 def test_trial_that_never_started_is_recorded_as_a_failure(cfg):
@@ -199,7 +273,9 @@ def test_trial_that_never_started_is_recorded_as_a_failure(cfg):
     from slipstream.model import Usage
 
     client = SimpleNamespace(usage=Usage(cfg.model))
-    row = measure(TASKS["click"], "full", 0, cfg, Trace(), [], client, "StreamInterrupted: session did not open in time")
+    row = measure(
+        TASKS["click"], "full", 0, cfg, Trace(), [], client, "StreamInterrupted: session did not open in time"
+    )
     assert row["ok"] is False and row["first_action_ms"] is None and "did not open" in row["error"]
 
 

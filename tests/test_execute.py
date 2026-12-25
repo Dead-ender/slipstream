@@ -46,8 +46,15 @@ class Rig:
         self.asked, self.reinfers, self.cancels, self.executed = [], 0, 0, []
         self.answer: bool | None = True  # None: the user never answers
         self.ex = ExecuteLoop(
-            self.queue, self.slot, self.intent, self.driver, cfg, self.trace,
-            confirm=self.confirm, reinfer=self.reinfer, on_executed=self.executed.append,
+            self.queue,
+            self.slot,
+            self.intent,
+            self.driver,
+            cfg,
+            self.trace,
+            confirm=self.confirm,
+            reinfer=self.reinfer,
+            on_executed=self.executed.append,
             cancel=self.cancel,
         )
         self.intent.update("do it", True)
@@ -68,10 +75,15 @@ class Rig:
 
     def plan(self, *cmds, age_s=0.0, version=None):
         for cmd in cmds:
-            self.queue.put_nowait(Planned(
-                cmd, self.seen, self.intent.version if version is None else version, False,
-                time.monotonic_ns() - int(age_s * 1e9),
-            ))
+            self.queue.put_nowait(
+                Planned(
+                    cmd,
+                    self.seen,
+                    self.intent.version if version is None else version,
+                    False,
+                    time.monotonic_ns() - int(age_s * 1e9),
+                )
+            )
 
     async def drain(self):
         await asyncio.wait_for(self.queue.join(), 3)

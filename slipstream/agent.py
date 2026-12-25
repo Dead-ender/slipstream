@@ -22,7 +22,12 @@ class Agent:
         queue: asyncio.Queue = asyncio.Queue()
         self.infer = InferLoop(self.slot, self.intent, client, queue, cfg, trace)
         self.execute = ExecuteLoop(
-            queue, self.slot, self.intent, helper, cfg, trace,
+            queue,
+            self.slot,
+            self.intent,
+            helper,
+            cfg,
+            trace,
             confirm=self._confirm,
             reinfer=self.infer.request_look,
             on_executed=self._executed,
@@ -39,10 +44,7 @@ class Agent:
     async def run(self) -> None:
         await self._client.connect()
         self._helper_ready = asyncio.create_task(self._first_credit())
-        loops = [
-            asyncio.create_task(c)
-            for c in (self._helper.run(), self.infer.run(), self.execute.run())
-        ]
+        loops = [asyncio.create_task(c) for c in (self._helper.run(), self.infer.run(), self.execute.run())]
         try:
             finished, _ = await asyncio.wait(loops, return_when=asyncio.FIRST_COMPLETED)
             for task in finished:
@@ -63,9 +65,7 @@ class Agent:
     def _receive(self, m: dict, payload: bytes) -> None:
         match m["type"]:
             case "frame":
-                self.slot.put(
-                    Frame(m["seq"], m["t_ns"], m["width"], m["height"], m["scale"], payload)
-                )
+                self.slot.put(Frame(m["seq"], m["t_ns"], m["width"], m["height"], m["scale"], payload))
                 self._helper.post("credit")
             case "talk_start":
                 self._latency = ""

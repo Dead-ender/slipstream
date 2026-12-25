@@ -56,6 +56,7 @@ final class App: NSObject, NSApplicationDelegate {
         // Apps to ask about now. Any other app is asked about when a request first needs it.
         let apps = Array(CommandLine.arguments.dropFirst(2))
         let control = apps.isEmpty ? AXIsProcessTrusted() : Input.canControl(apps, ask: true)
+        let controlName = "Control of " + (apps.isEmpty ? "at least one app" : apps.joined(separator: ", "))
         let microphone = await AVCaptureDevice.requestAccess(for: .audio)
         let recognition = await withCheckedContinuation { done in
             SFSpeechRecognizer.requestAuthorization { done.resume(returning: $0 == .authorized) }
@@ -63,7 +64,7 @@ final class App: NSObject, NSApplicationDelegate {
         bridge.send(
             "permissions",
             [
-                "Screen Recording": screen, apps.isEmpty ? "Control of at least one app" : "Control of \(apps.joined(separator: ", "))": control, "Microphone": microphone,
+                "Screen Recording": screen, controlName: control, "Microphone": microphone,
                 "Speech Recognition": recognition, "On-device speech model": speech.onDevice,
             ])
     }

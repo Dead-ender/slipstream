@@ -72,12 +72,26 @@ class FakeLive:
         if self.shrug:
             await ws.send(json.dumps({"serverContent": {"turnComplete": True}}))
             return
-        call = {"id": f"c{number}", "name": "run", "args": {"request": self.number_as(number), "commands": self.answer}}
+        call = {
+            "id": f"c{number}",
+            "name": "run",
+            "args": {"request": self.number_as(number), "commands": self.answer},
+        }
         await ws.send(json.dumps({"toolCall": {"functionCalls": [call]}}).encode())
-        await ws.send(json.dumps({"usageMetadata": {
-            "promptTokenCount": 1500, "responseTokenCount": 30,
-            "responseTokensDetails": [{"modality": "TEXT", "tokenCount": 20}, {"modality": "AUDIO", "tokenCount": 10}],
-        }}))
+        await ws.send(
+            json.dumps(
+                {
+                    "usageMetadata": {
+                        "promptTokenCount": 1500,
+                        "responseTokenCount": 30,
+                        "responseTokensDetails": [
+                            {"modality": "TEXT", "tokenCount": 20},
+                            {"modality": "AUDIO", "tokenCount": 10},
+                        ],
+                    }
+                }
+            )
+        )
 
     def turns(self, session=-1):
         return [m["clientContent"] for m in self.sessions[session] if "clientContent" in m]

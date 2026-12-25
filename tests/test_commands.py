@@ -26,14 +26,17 @@ def test_type_roundtrips_quotes_newline_unicode():
     assert one('type "say \\"hi\\"\\nनमस्ते"').text == 'say "hi"\nनमस्ते'
 
 
-@pytest.mark.parametrize("line,expected", [
-    ("move 5 6", Command("move", x=5, y=6)),
-    ("key cmd+shift+s", Command("key", text="cmd+shift+s")),
-    ("scroll 100 200 -300", Command("scroll", x=100, y=200, dy=-300)),
-    ('open "Safari"', Command("open", text="Safari")),
-    ("look", Command("look")),
-    ('done "Sent it"', Command("done", text="Sent it")),
-])
+@pytest.mark.parametrize(
+    "line,expected",
+    [
+        ("move 5 6", Command("move", x=5, y=6)),
+        ("key cmd+shift+s", Command("key", text="cmd+shift+s")),
+        ("scroll 100 200 -300", Command("scroll", x=100, y=200, dy=-300)),
+        ('open "Safari"', Command("open", text="Safari")),
+        ("look", Command("look")),
+        ('done "Sent it"', Command("done", text="Sent it")),
+    ],
+)
 def test_each_verb(line, expected):
     assert one(line) == expected
     assert str(expected) == line
@@ -99,30 +102,36 @@ def test_done_summary_needs_no_quotes(line):
     assert one(line) == Command("done", text="Saved it")
 
 
-@pytest.mark.parametrize("cmd,request_text", [
-    (Command("key", text="delete"), "delete this email"),
-    (Command("key", text="backspace"), "delete this email"),
-    (Command("key", text="command+delete"), "tidy up"),
-    (Command("click", x=1, y=1, label="paper plane icon"), "send the message"),
-    (Command("click", x=1, y=1, label="OK"), "delete the file"),
-    (Command("key", text="return"), "tell John I am late"),
-    (Command("key", text="cmd+enter"), "answer that I agree"),
-    (Command("type", text="hi\r"), "say hi to Sam"),
-    (Command("key", text="return"), "search for John and tell him I am late"),
-])
+@pytest.mark.parametrize(
+    "cmd,request_text",
+    [
+        (Command("key", text="delete"), "delete this email"),
+        (Command("key", text="backspace"), "delete this email"),
+        (Command("key", text="command+delete"), "tidy up"),
+        (Command("click", x=1, y=1, label="paper plane icon"), "send the message"),
+        (Command("click", x=1, y=1, label="OK"), "delete the file"),
+        (Command("key", text="return"), "tell John I am late"),
+        (Command("key", text="cmd+enter"), "answer that I agree"),
+        (Command("type", text="hi\r"), "say hi to Sam"),
+        (Command("key", text="return"), "search for John and tell him I am late"),
+    ],
+)
 def test_ordinary_ways_to_send_or_delete_need_confirmation(cmd, request_text):
     assert is_risky(cmd, request_text)
 
 
-@pytest.mark.parametrize("cmd,request_text", [
-    (Command("key", text="return"), "google the weather"),
-    (Command("key", text="return"), "go to example dot com"),
-    (Command("key", text="delete"), "fix the typo"),
-    (Command("click", x=1, y=1, label="Reply"), "no wait click Reply instead"),
-    (Command("click", x=1, y=1, label="report.pdf"), "delete report.pdf"),
-    (Command("click", x=1, y=1, label="Message field"), "tell John I am late"),
-    (Command("type", text="I am late"), "tell John I am late"),
-])
+@pytest.mark.parametrize(
+    "cmd,request_text",
+    [
+        (Command("key", text="return"), "google the weather"),
+        (Command("key", text="return"), "go to example dot com"),
+        (Command("key", text="delete"), "fix the typo"),
+        (Command("click", x=1, y=1, label="Reply"), "no wait click Reply instead"),
+        (Command("click", x=1, y=1, label="report.pdf"), "delete report.pdf"),
+        (Command("click", x=1, y=1, label="Message field"), "tell John I am late"),
+        (Command("type", text="I am late"), "tell John I am late"),
+    ],
+)
 def test_harmless_steps_do_not_nag(cmd, request_text):
     assert not is_risky(cmd, request_text)
 
@@ -143,11 +152,14 @@ def test_never_closed_string_is_an_error_not_silence():
         p.close()
 
 
-@pytest.mark.parametrize("request_text", [
-    "find my chat with John and write hello",
-    "open Slack and type hello team",
-    "look up Sam and leave a note",
-])
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "find my chat with John and write hello",
+        "open Slack and type hello team",
+        "look up Sam and leave a note",
+    ],
+)
 def test_return_after_writing_needs_confirmation(request_text):
     assert is_risky(Command("key", text="return"), request_text)
     assert is_risky(Command("type", text="hello\n"), request_text)

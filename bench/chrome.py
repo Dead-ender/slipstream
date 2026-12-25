@@ -109,7 +109,11 @@ class Page:
         await self.call("Runtime.enable")
         await self.call("Runtime.addBinding", name="report")
         await self.call(
-            "Emulation.setDeviceMetricsOverride", width=WIDTH, height=HEIGHT, deviceScaleFactor=1, mobile=False
+            "Emulation.setDeviceMetricsOverride",
+            width=WIDTH,
+            height=HEIGHT,
+            deviceScaleFactor=1,
+            mobile=False,
         )
         query = urllib.parse.urlencode({"seed": seed, "code": code})
         await self.call("Page.navigate", url=f"{TESTBED.as_uri()}?{query}")
@@ -126,7 +130,14 @@ class Page:
             self.log.append((now, params["payload"]))
         elif method == "Page.screencastFrame":
             self._seq += 1
-            meta = {"type": "frame", "seq": self._seq, "t_ns": now, "width": WIDTH, "height": HEIGHT, "scale": 1.0}
+            meta = {
+                "type": "frame",
+                "seq": self._seq,
+                "t_ns": now,
+                "width": WIDTH,
+                "height": HEIGHT,
+                "scale": 1.0,
+            }
             jpeg = base64.b64decode(params["data"])
             if self.recording is not None:
                 self.recording.append((now, jpeg))

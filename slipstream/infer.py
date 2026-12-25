@@ -242,7 +242,9 @@ class InferLoop:
                 and (guess is None or _normalize(guess.text) != _normalize(text))
             )
             try:
-                await asyncio.wait_for(self._intent.changed(version), self._cfg.guess_after_s if worth_it else None)
+                await asyncio.wait_for(
+                    self._intent.changed(version), self._cfg.guess_after_s if worth_it else None
+                )
             except TimeoutError:
                 if guess:
                     guess.task.cancel()
