@@ -71,7 +71,7 @@ open first. On the moving page the one-action loop reached the right button afte
 ## What each technique contributes
 
 Click task, 10 trials each, one technique switched off at a time. The last column is the same test
-on an earlier version of the code, before an independent review.
+on an earlier version of the code, before a round of fixes.
 
 | Variant | Success | First action, median (ms) | Slowest | USD per 1,000 | Median, earlier run |
 |---|---|---|---|---|---|
@@ -98,7 +98,7 @@ Checking the target before clicking, on the moving page, 10 trials each:
 ## Failures and earlier runs
 
 None of Slipstream's trials failed in the runs above. That is not a claim that it cannot fail.
-An earlier round on pre-review code is kept in [`before-review/`](bench/results/before-review):
+An earlier round, on code before those fixes, is kept in [`before-review/`](bench/results/before-review):
 
 - **Moving button, 1 of 18 failed:** the page moved 12 ms before the click, too late to be captured.
   Nothing in the later code removes that gap.
